@@ -73,24 +73,26 @@ Just before dropping, it checks once more that the open connection points at the
 
 ## Reading the results
 
-**Reads favour the embedded model.** The article page needs one query in MongoDB and two in MySQL, and MongoDB is about twice as fast at every scale (p50 1.6–2.2 ms against 3.7–4.7 ms). The category page is closer. It reads the category document too, and at 25 categories × 4 links each category embeds 160 article copies, content included. Then MySQL wins (6.2 ms against 12–13 ms).
+The numbers below come from the committed run (seed 42, commit 251101a). The range in brackets spans three repeated runs on the same machine.
+
+**Reads favour the embedded model.** The article page needs one query in MongoDB and two in MySQL. MongoDB is about twice as fast at every scale (p50 0.6–0.8 ms against 1.5–1.8 ms). The category page is closer. It reads the category document too, and at 25 categories × 4 links each category embeds 160 article copies, content included. Then MySQL wins (3.0 ms against 6.1–6.3 ms).
 
 **Write cost grows with links and with the size of the target documents.**
 
 | | AutoSync | Manual MongoDB | MySQL |
 |---|---|---|---|
 | Round trips for a move, 1 link → 4 links | 18 → 39 | always 4 | always 1 |
-| Move at 100 categories, 1 link → 4 links | 35 → 120 ms | about 6 ms | about 4.5 ms |
-| Move at 25 categories × 4 links | 232 ms | about 7.7 ms | about 4 ms |
+| Move at 100 categories, 1 link → 4 links | 12.2 → 40.5 ms [8.5–12.8 → 36.9–40.5] | 1.9 → 2.1 ms | 1.7 → 1.6 ms |
+| Move at 25 categories × 4 links | 99.3 ms [88.8–99.3] | 3.2 ms | 1.7 ms |
 
-- **AutoSync.** The package reads each target category in full and updates it with up to three atomic operations (`$pull`, `$push`, `$set`). The writer adds one fresh read of the article, and one read of its comments on a full update. With the same 39 round trips, the move costs 232 ms at 25 categories × 4 links but 120 ms at 100 × 4: the category documents are four times larger.
+- **AutoSync.** The package reads each target category in full and updates it with up to three atomic operations (`$pull`, `$push`, `$set`). The writer adds one fresh read of the article, and one read of its comments on a full update. With the same 39 round trips, the move costs 99 ms at 25 categories × 4 links but 40 ms at 100 × 4: the category documents are four times larger.
 - **Manual MongoDB.** The hand-written code reaches the same documents in a constant 2–4 round trips (positional and `arrayFilters` updates on all targets at once).
 - **MySQL.** It changes one row.
 
 **Trade-off.**
 
 - **What you gain.** Embedding both directions turns every page of the blog into a single-collection read.
-- **What you pay.** Every write pays once per linked document. With AutoSync 4.0 (`develop`, 2f7ce7a) each additional link adds roughly 10 ms (delete) to 28 ms (move) at 100 categories. Targeted hand-written updates add under 1 ms per link.
+- **What you pay.** Every write pays once per linked document. With AutoSync 4.0 (`develop`, 2f7ce7a), each additional link adds roughly 3 ms (delete) to 9 ms (move) at 100 categories. Targeted hand-written updates add under 0.2 ms per link.
 - **Mitigations.**
   - Keep the copies small: `MiniArticle` currently copies the full `content`, which no category page displays.
   - Move target writes off the request with `MONGO_AUTO_SYNC_BACKGROUND_SYNC=true`.
@@ -100,5 +102,6 @@ Just before dropping, it checks once more that the open connection points at the
 
 - **Durability is not equal.** MySQL runs with `innodb_flush_log_at_trx_commit=1` and `sync_binlog=1`: every commit is flushed to disk. MongoDB runs as a standalone server with the implicit default write concern, and writes are acknowledged before the journal flush. The comparison flatters MongoDB writes.
 - **One machine.** Both servers run in Docker on the same laptop as PHP: an Apple M4 Pro, 14 cores, 24 GB, macOS 15.4. There is no network latency, which flatters designs with more round trips. Over a network, each AutoSync round trip costs the network latency again.
+- **Run-to-run variation.** The laptop was not idle (load average 17–24, mostly Spotlight indexing). Three repeated runs differed by up to 50% in absolute times, while the ratios between implementations and the round-trip counts stayed the same. A first run under heavier load was 3–5× slower across all three implementations, so it was discarded. Compare implementations within one run, not across machines or runs.
 - **No opcode cache.** PHP 8.6.0 CLI without OPcache or Xdebug. The framework overhead is the same for the two MongoDB implementations, since the manual reads also go through Eloquent.
 - **Version measured.** The package under test is the `develop` branch of laravel-mongo-auto-sync (commit 2f7ce7a). Its target writes are atomic and use `whereIn`. Older releases behaved differently.

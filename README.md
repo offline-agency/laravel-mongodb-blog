@@ -187,19 +187,19 @@ The [full run](docs/benchmarks/blog-benchmark-full.md) uses 1000 articles, 40 sa
 
 | Operation | AutoSync, 1 link | manual, 1 link | MySQL, 1 link | AutoSync, 4 links | manual, 4 links | MySQL, 4 links |
 |---|---:|---:|---:|---:|---:|---:|
-| Article detail | 2.08 (1) | 1.99 (1) | 4.73 (2) | 2.15 (1) | 1.90 (1) | 4.50 (2) |
-| Category page, first 10 | 7.90 (2) | 7.71 (2) | 15.36 (3) | 8.79 (2) | 8.14 (2) | 7.05 (3) |
-| Create | 24.63 (12) | 6.47 (4) | 12.32 (5) | 77.14 (27) | 8.11 (4) | 11.83 (5) |
-| Rename | 18.04 (9) | 2.98 (2) | 5.21 (1) | 60.33 (24) | 4.07 (2) | 4.76 (1) |
-| Move to another category | 34.76 (18) | 6.07 (4) | 4.51 (1) | 119.50 (39) | 6.13 (4) | 4.67 (1) |
-| Delete | 14.43 (7) | 4.38 (3) | 5.38 (1) | 44.41 (13) | 5.79 (3) | 4.57 (1) |
+| Article detail | 0.68 (1) | 0.62 (1) | 1.69 (2) | 0.78 (1) | 0.77 (1) | 1.79 (2) |
+| Category page, first 10 | 2.33 (2) | 2.36 (2) | 2.93 (3) | 3.68 (2) | 3.52 (2) | 2.96 (3) |
+| Create | 7.83 (12) | 1.93 (4) | 4.24 (5) | 25.25 (27) | 2.48 (4) | 4.26 (5) |
+| Rename | 7.43 (9) | 0.90 (2) | 1.72 (1) | 19.34 (24) | 1.46 (2) | 1.78 (1) |
+| Move to another category | 12.20 (18) | 1.88 (4) | 1.67 (1) | 40.47 (39) | 2.13 (4) | 1.57 (1) |
+| Delete | 5.34 (7) | 1.28 (3) | 1.41 (1) | 13.86 (13) | 1.80 (3) | 1.61 (1) |
 
 What the numbers say:
 
-- **Reads.** The embedded copies answer the article page in one query, with no join. MongoDB is about twice as fast as MySQL on the detail page in every scale.
-- **AutoSync writes.** The package costs one reload and up to three updates *per linked category*. Write time grows with the number of links, and also with the size of the category documents it reloads: each category embeds a copy of every article, content included.
+- **Reads.** The embedded copies answer the article page in one query, with no join. MongoDB is about twice as fast as MySQL on the detail page at every scale.
+- **AutoSync writes.** The package costs one reload and up to three updates *per linked category*. Write time grows with the number of links (3–9 ms per extra link here), and also with the size of the category documents it reloads: each category embeds a copy of every article, content included.
 - **Hand-written sync.** The same documents written by hand need 2–4 round trips whatever the number of links. That gap is the price of the package's generality. It does not come from the embedded model.
-- **Caveats.** MySQL writes fully durable (`innodb_flush_log_at_trx_commit=1`). MongoDB runs as a standalone server with the default write concern. Both run on one laptop, so treat the numbers as relative.
+- **Caveats.** MySQL writes fully durable (`innodb_flush_log_at_trx_commit=1`). MongoDB runs as a standalone server with the default write concern. Both run on one laptop, and absolute times moved by up to 50% between repeated runs, so treat the numbers as relative. The ratios and the round-trip counts stay stable.
 
 [docs/benchmarks/README.md](docs/benchmarks/README.md) explains the method and all four scales.
 
