@@ -1,4 +1,4 @@
-// node --test .github/release/
+// node --test .github/release/release.test.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';

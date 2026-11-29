@@ -49,7 +49,7 @@ jobs:
         with:
           node-version: 24
       - name: Release script tests
-        run: node --test .github/release/
+        run: node --test .github/release/release.test.mjs
       - name: Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

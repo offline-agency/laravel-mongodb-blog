@@ -208,7 +208,7 @@ What the numbers say:
 ```bash
 docker compose up -d mongo
 composer test                      # PHPUnit against a real MongoDB
-node --test .github/release/       # release automation, against a mocked GitHub API
+node --test .github/release/release.test.mjs       # release automation, against a mocked GitHub API
 ```
 
 The tests use the `blog_testing` database and reset it before every test. `tests/Support/TestDatabaseGuard.php` refuses to drop any other database, and refuses outside the `testing` environment. A `MONGO_DATABASE` exported in your shell therefore makes the tests stop instead of wiping it.

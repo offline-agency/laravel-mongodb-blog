@@ -59,7 +59,7 @@ jobs:
       - name: PHPUnit
         run: vendor/bin/phpunit
       - name: Release script tests
-        run: node --test .github/release/
+        run: node --test .github/release/release.test.mjs
 
   benchmark:
     name: Benchmark smoke
