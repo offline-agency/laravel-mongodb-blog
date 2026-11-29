@@ -38,3 +38,8 @@ $font-family-sans-serif: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetic
     background: url('/images/dog.jpeg') center / cover;
     min-height: 22rem;
 }
+
+// let the main column shrink next to the fixed-width sidebar
+.admin-content {
+    min-width: 0;
+}

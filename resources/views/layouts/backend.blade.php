@@ -11,7 +11,7 @@
 <div class="d-flex">
     @include('partial.sidebar')
 
-    <div class="flex-grow-1 min-vw-0">
+    <div class="admin-content flex-grow-1">
         <nav class="navbar bg-white shadow-sm px-3 mb-4">
             <button class="btn btn-link d-md-none" type="button" data-bs-toggle="collapse" data-bs-target="#adminSidebar" aria-label="Toggle navigation">
                 <i class="fa fa-bars"></i>

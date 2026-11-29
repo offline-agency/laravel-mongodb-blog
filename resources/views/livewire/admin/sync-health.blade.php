@@ -51,7 +51,7 @@
             </div>
             <div class="card-body">
                 <div wire:loading class="spinner-border spinner-border-sm" aria-hidden="true"></div>
-                <pre class="small mb-0" wire:loading.remove data-output>{{ $output }}</pre>
+                <pre class="small mb-0 text-wrap" wire:loading.remove data-output>{{ $output }}</pre>
             </div>
         </div>
     </div>
