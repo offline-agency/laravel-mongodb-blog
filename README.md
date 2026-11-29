@@ -1,141 +1,289 @@
-# A Demo Blog made with MongoDB and Laravel
-This repository is an example implementation of a Blog based on Laravel and MongoDB
-  
-## Installation
+# Laravel MongoDB Blog
 
-#### Dependencies
+[![Laravel](https://github.com/offline-agency/laravel-mongodb-blog/actions/workflows/laravel.yml/badge.svg)](https://github.com/offline-agency/laravel-mongodb-blog/actions/workflows/laravel.yml)
+[![Release](https://img.shields.io/github/v/release/offline-agency/laravel-mongodb-blog?sort=semver)](https://github.com/offline-agency/laravel-mongodb-blog/releases)
+![PHP](https://img.shields.io/badge/PHP-8.6-777bb4)
+![Laravel](https://img.shields.io/badge/Laravel-13-ff2d20)
+![MongoDB](https://img.shields.io/badge/MongoDB-8.0-47a248)
+[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE.md)
 
-[Laravel](https://laravel.com)
+A blog built with Laravel 13, MongoDB and [laravel-mongo-auto-sync](https://github.com/offline-agency/laravel-mongo-auto-sync) 4.0. Each article embeds a copy of its categories, and each category embeds a copy of its articles. The package keeps both copies consistent on every create, update and delete.
 
-[Mongo Auto Sync](https://github.com/offline-agency/laravel-mongo-auto-sync)
+Clone it, run it, inspect the stored documents from the admin, and benchmark the same blog against hand-written MongoDB code and MySQL.
 
-#### Clone repo
+## Contents
 
-```
-git@github.com:offline-agency/laravel-mongodb-blog.git
-```
+- [Requirements](#requirements)
+- [Quick start](#quick-start)
+- [Walkthrough: one link, two documents](#walkthrough-one-link-two-documents)
+- [AutoSync 4.0 features in the demo](#autosync-40-features-in-the-demo)
+- [Benchmark](#benchmark)
+- [Testing](#testing)
+- [Releases](#releases)
+- [Screenshots](#screenshots)
 
+## Requirements
 
-Enter folder
+| Requirement | Version |
+|---|---|
+| PHP | 8.6 with `ext-mongodb` (`pdo_mysql` for the benchmark only) |
+| [Laravel](https://laravel.com) | 13 |
+| MongoDB | 8.0 (standalone is enough) |
+| Node.js | 20 or later, to build the front end (Vite, Bootstrap 5.3, Livewire 4) |
+| MySQL | 8.4, only for `blog:benchmark` |
 
-``` bash
-cd laravel-mongodb-blog
-```
+`offline-agency/laravel-mongo-auto-sync` 4.0 is not on Packagist yet. `composer.json` installs it from the package's `develop` branch ([PR #40](https://github.com/offline-agency/laravel-mongo-auto-sync/pull/40)) as `dev-develop as 4.0.0`, through a `vcs` repository.
 
-Install Dependencies
-
-``` bash
-composer install
-npm install
-npm run dev
-```
-
-#### Configuration
-
-Generate .env file
+## Quick start
 
 ```bash
+git clone https://github.com/offline-agency/laravel-mongodb-blog.git
+cd laravel-mongodb-blog
+
+docker compose up -d mongo         # MongoDB 8.0 on 127.0.0.1:27017
+composer install
+npm install && npm run build
+
 cp .env.example .env
-```
-
-Generate APP_KEY
-
-``` bash
 php artisan key:generate
+php artisan migrate                # MongoDB has no schema: this only creates the indexes
+php artisan db:seed                # 10 categories, 50 articles, comments, one user
+php artisan serve
 ```
 
-Database
+Open http://127.0.0.1:8000. The admin is at http://127.0.0.1:8000/login: **test@test.com** / **demo**.
 
-``` bash
-# Add parameters into .env file
-MONGO_HOST=127.0.0.1
-MONGO_PORT=29939
-MONGO_DATABASE=laravel
-MONGO_USERNAME=root
-MONGO_PASSWORD=
-MONGO_DB_AUTH=laravel
-MONGO_OPTION_NAME=database
+If Composer cannot reach GitHub anonymously (rate limit), give it a token: `composer config --global github-oauth.github.com <token>`.
 
-# Run
-php artisan config:clear
+## Walkthrough: one link, two documents
+
+`Article` declares the link once. Everything else follows from this declaration.
+
+```php
+// app/Models/Article.php
+protected $mongoRelation = [
+    'categories' => [
+        'type' => 'EmbedsMany',
+        'model' => MiniCategory::class,   // what the article stores about a category
+        'mode' => 'classic',
+        'modelTarget' => Category::class,
+        'methodOnTarget' => 'articles',   // where the category stores the article
+        'modelOnTarget' => MiniArticle::class,
+    ],
+    'comments' => [
+        'type' => 'HasMany',              // a referenced relation: comments are their own documents
+        'model' => Comment::class,
+        'has-target' => false,
+        'foreignKey' => 'article_id',
+        'onParentDelete' => 'delete',
+    ],
+];
 ```
 
-#### Run
+All writes go through `App\Services\ArticleWriter` and `App\Services\CategoryWriter`. The admin forms (Livewire), the seeders, the tests and the benchmark all use them. The writer derives the number and the slug, and builds the category payload from the stored categories. Nothing the browser sends is copied into the documents as is.
 
-``` bash
-# Migration (not needed)
-php artisan migrate
+```php
+// app/Services/ArticleWriter.php
+$number = ArticleNumber::next();   // atomic counter: getAID() was removed in 4.0
 
-# Seeder
-php artisan db:seed
+(new Article)->storeWithSync(new Request, [
+    ...$this->plainFields($input, $number),            // title, excerpt, content, author, slug, ...
+    'autoincrement_id' => $number,
+    'categories' => $this->categoriesPayload($input['category_ids']),   // resolved on the server
+    'comments' => json_encode([]),                     // 4.0 requires every relation in a full request
+]);
 ```
 
-## Features
+**1. Create "Hello Mongo" in Travel.** One call writes the article and pushes a copy into the category:
 
-### Frontend
-- Home Last Article with standard [Laravel simple pagination](https://laravel.com/docs/5.8/pagination#paginating-query-builder-results)
-- Category List paginated with standard Laravel simple pagination
-- Article Detail
-- Category Detail with associated articles paginated with standard Laravel simple pagination
+```js
+// articles
+{ _id: ObjectId("…a1"), title: { en: "Hello Mongo" }, slug: { en: "hello-mongo-1" }, autoincrement_id: 1,
+  categories: [ { ref_id: "…c1", name: { en: "Travel" }, slug: { en: "travel" }, img_path: "dog.jpeg", … } ] }
 
-### Command
-- `php artisan drop:collection {collection_name}` (Example for Destroy with sync)
+// categories
+{ _id: ObjectId("…c1"), name: { en: "Travel" }, slug: { en: "travel" }, media_path: "dog.jpeg",
+  articles: [ { ref_id: "…a1", title: { en: "Hello Mongo" }, slug: { en: "hello-mongo-1" }, autoincrement_id: 1, … } ] }
+```
 
-### Seeder
-- Seeding Users, Articles & Categories (Example for Create with sync)
+The category stores its image in `media_path`. Its copy in the article exposes it as `img_path`. That mapping lives in one place, `Category::getImgPathAttribute()`.
 
-### Admin panel
-- CRUD operations for articles on backend panel [TODO]
-- CRUD operations for categories on backend panel [TODO]
-- CRUD operations for users on backend panel [TODO]
+**2. Rename from the article list.** This is a partial request: only the title and the slug are sent, and the categories are left alone. The copy in Travel is updated too.
 
-### Others
-- (Slow) Write operation runs on background job [TODO]
-- Benchmark Test MongoDB vs MySQL [TODO]
-- PHPUnit Test [TODO]
+```php
+$article->updateWithSync(new Request, ['title' => 'Hello MongoDB', 'slug' => 'hello-mongodb-1'], ['request_type' => 'partial']);
+```
 
-## Screenshots
+```diff
+ // categories: Travel
+- articles: [ { ref_id: "…a1", title: { en: "Hello Mongo" },   slug: { en: "hello-mongo-1" }, … } ]
++ articles: [ { ref_id: "…a1", title: { en: "Hello MongoDB" }, slug: { en: "hello-mongodb-1" }, … } ]
+```
 
-#### Home Last Article
+**3. Move it from Travel to Food in the edit form.** This is a full update. The copy is pulled from Travel and pushed into Food, and the article's own `categories` now points at Food.
 
-![Home Last Article](./public/images/screenshots/home_last_articles.png "Home Last Article")
+```diff
+ // articles
+- categories: [ { ref_id: "…c1", name: { en: "Travel" }, … } ]
++ categories: [ { ref_id: "…c2", name: { en: "Food" }, … } ]
+ // categories: Travel
+- articles: [ { ref_id: "…a1", … } ]
++ articles: [ ]
+ // categories: Food
+- articles: [ ]
++ articles: [ { ref_id: "…a1", title: { en: "Hello MongoDB" }, … } ]
+```
 
+**4. Delete it.** `destroyWithSync()` removes the article, its copy in Food and its comments (`onParentDelete => delete`).
 
-#### Category List
+Deleting a *category* works the same way in the other direction. Delete Travel from an article linked to Travel and Food, and the article keeps Food. `tests/Feature/CategoryCrudTest.php` checks this over HTTP.
 
-![Category List](public/images/screenshots/categories_list.png "Category List")
+Open any article in the admin (**Articles → Edit**) to see the **Stored projections** panel. It reads both sides straight from MongoDB and marks each copy as *linked*, *stale copy* or *missing copy*. `tests/Feature/SyncLifecycleTest.php` replays the whole sequence above and checks the `ref_id` on both sides after a fresh read.
 
+The category page (`/category/{slug}`) queries the articles collection on `categories.slug.en`, sorted by publication date and then by number. It is served by the `category_page` index that `php artisan migrate` creates.
 
-#### Category Detail
+## AutoSync 4.0 features in the demo
 
-![Category Detail](./public/images/screenshots/category_detail.png "Category Detail")
+| Feature | Where to see it |
+|---|---|
+| Full requests must name every relation (#55): `InvalidRequestException` before any write | `ArticleWriter` always sends `categories` and `comments`; `AutoSyncFeaturesTest` |
+| Partial requests (`request_type => partial`) still update the target copies | Rename button in **Articles**; `ArticleWriter::rename()` |
+| Atomic target writes (`$pull` / `$push` / `$set` on the targets) | every write; see the command counts in the benchmark |
+| `sync_targets => false`, then repair | "Save without syncing the categories" in the article form, then **Sync health → Analyse / Repair** (`mongo-sync:analyse [--fix]`) |
+| Background sync (`SyncTargetJob`, ids only, idempotent) | set `MONGO_AUTO_SYNC_BACKGROUND_SYNC=true` and run `php artisan queue:work`; **Sync health** shows the mode |
+| `HasMany` referenced relation with `onParentDelete` | reader comments on the article page (Livewire), deleted with the article |
+| Unsafe `ref_id` values rejected | `AutoSyncFeaturesTest::test_an_unsafe_ref_id_is_rejected_before_writing` |
+| `destroyWithSync(false)` keeps the target copies | `AutoSyncFeaturesTest` |
+| Model checks and maintenance: `mongo-sync:check-config`, `mongo-sync:sync-collection` | **Sync health** buttons; `check-config` also runs in CI |
+| Collection name from `$table` (the 3.x `$collection` property is gone) | `App\Models\*` |
 
+Not shown: multi-document transactions (they need a replica set; the demo runs on a standalone server) and the tenancy context resolver.
 
-#### Article Detail
+## Benchmark
 
-![Home Last Article](./public/images/screenshots/article_detail.png "Article Detail")
+```bash
+docker compose up -d mongo mysql
+php artisan blog:benchmark --profile=smoke              # a few seconds; runs in CI
+php artisan blog:benchmark --profile=full --seed=42 --output=docs/benchmarks/blog-benchmark-full.json
+```
 
+The command runs six operations on three implementations of the same blog, with the same generated data:
 
-#### Login (test@test.com/demo)
+| Implementation | Writes | Reads |
+|---|---|---|
+| `mongodb_autosync` | `ArticleWriter` (laravel-mongo-auto-sync) | Eloquent, as in `HomeController` |
+| `mongodb_manual` | the same documents, kept in step with hand-written driver calls | the same queries |
+| `mysql` | normalised tables, `article_category` pivot indexed on `(category_id, article_id)` | joins |
 
-![Login](./public/images/screenshots/login.png "Login")
+Every sample is checked outside the timed interval:
 
+- all three implementations must return the same results;
+- each changed article must be in the expected state, with both directions of the link;
+- every link must be consistent after seeding and after the run.
 
-#### Dashboard
+Any difference fails the run. The benchmark only uses databases named `blog_bench…`, and it refuses the demo and test databases before connecting.
 
-![Dashboard](./public/images/screenshots/dashboard.png "Dashboard")
+The [full run](docs/benchmarks/blog-benchmark-full.md) uses 1000 articles, 40 samples per operation, and an Apple M4 Pro running MongoDB 8.0 and MySQL 8.4 locally in Docker. Here is the p50 in milliseconds, with database round trips per call in brackets, for 100 categories:
+
+| Operation | AutoSync, 1 link | manual, 1 link | MySQL, 1 link | AutoSync, 4 links | manual, 4 links | MySQL, 4 links |
+|---|---:|---:|---:|---:|---:|---:|
+| Article detail | 0.68 (1) | 0.62 (1) | 1.69 (2) | 0.78 (1) | 0.77 (1) | 1.79 (2) |
+| Category page, first 10 | 2.33 (2) | 2.36 (2) | 2.93 (3) | 3.68 (2) | 3.52 (2) | 2.96 (3) |
+| Create | 7.83 (12) | 1.93 (4) | 4.24 (5) | 25.25 (27) | 2.48 (4) | 4.26 (5) |
+| Rename | 7.43 (9) | 0.90 (2) | 1.72 (1) | 19.34 (24) | 1.46 (2) | 1.78 (1) |
+| Move to another category | 12.20 (18) | 1.88 (4) | 1.67 (1) | 40.47 (39) | 2.13 (4) | 1.57 (1) |
+| Delete | 5.34 (7) | 1.28 (3) | 1.41 (1) | 13.86 (13) | 1.80 (3) | 1.61 (1) |
+
+What the numbers say:
+
+- **Reads.** The embedded copies answer the article page in one query, with no join. MongoDB is about twice as fast as MySQL on the detail page at every scale.
+- **AutoSync writes.** The package costs one reload and up to three updates *per linked category*. Write time grows with the number of links (3–9 ms per extra link here), and also with the size of the category documents it reloads: each category embeds a copy of every article, content included.
+- **Hand-written sync.** The same documents written by hand need 2–4 round trips whatever the number of links. That gap is the price of the package's generality. It does not come from the embedded model.
+- **Caveats.** MySQL writes fully durable (`innodb_flush_log_at_trx_commit=1`). MongoDB runs as a standalone server with the default write concern. Both run on one laptop, and absolute times moved by up to 50% between repeated runs, so treat the numbers as relative. The ratios and the round-trip counts stay stable.
+
+[docs/benchmarks/README.md](docs/benchmarks/README.md) explains the method and all four scales.
 
 ## Testing
 
-Run the test with:
+```bash
+docker compose up -d mongo
+composer test                      # PHPUnit against a real MongoDB
+node --test .github/release/release.test.mjs       # release automation, against a mocked GitHub API
+```
 
-``` bash
-composer test
-```  
+The tests use the `blog_testing` database and reset it before every test. `tests/Support/TestDatabaseGuard.php` refuses to drop any other database, and refuses outside the `testing` environment. A `MONGO_DATABASE` exported in your shell therefore makes the tests stop instead of wiping it.
+
+Each test asserts the state stored in MongoDB after a fresh read:
+
+| File | What it covers |
+|---|---|
+| `SyncLifecycleTest` | create, rename, move and delete, checked on both sides of the link |
+| `ArticleCrudTest`, `CategoryCrudTest` | HTTP CRUD: validation, forged fields, 404s |
+| `LivewireAdminTest` | the walkthrough, driven through the admin components |
+| `AutoSyncFeaturesTest` | the 4.0 features listed above |
+| `ApiUserTest` | `GET /api/user` behind `auth:api`: guests get a JSON 401, tokens see only `id`, `name`, `surname`, `email` |
+| `tests/*/Benchmark` | statistics, target validation, fixtures, and runner failure on any mismatch; also checks that bulk-seeded documents match what `storeWithSync()` writes |
+
+API tokens are stored hashed (`'hash' => true` in `config/auth.php`). Send the plain token as `Authorization: Bearer <token>`.
+
+## Releases
+
+Every pull request merged into `main` becomes a release once CI has passed on its merge commit (`.github/workflows/release.yml`):
+
+- The first release is **v1.0.0**, for the activation pull request named in `.github/release/release-config.json` (#7).
+- After that, the label picks the bump: `release:major`, `release:minor` or `release:patch`. No label means a patch. Two release labels on one pull request fail the `Release label` check and the release.
+- The required checks are the `Tests (PHP 8.6)` and `Benchmark smoke` jobs. The merge commit must be reachable from `main`.
+- The tag is an annotated `vX.Y.Z` on the merge commit. Both the tag and the GitHub release carry a `release-metadata` line, so re-runs change nothing.
+- A run releases every pending pull request in merge order: one that was missed is released before the one that triggered the run. A tag without its release gets the release. A release tag pointing at another commit stops the run.
+- Runs are serialized. A manual run (**Actions → Release → Run workflow**) is a dry run unless `dry_run` is unchecked, and a dry run sends no write requests.
+
+The workflow listens to `main`, and this repository still uses `master`. Before the first release, the owner renames the branch (**Settings → Branches → rename `master` to `main`**). GitHub retargets open pull requests and redirects the old name. Then mark `Tests (PHP 8.6)`, `Benchmark smoke` and `Release label` as required checks for `main`, and create the three `release:*` labels.
+
+## Screenshots
+
+#### Home: last articles
+
+![Home: last articles](public/images/screenshots/home_last_articles.jpg)
+
+#### Category list
+
+![Category list](public/images/screenshots/categories_list.jpg)
+
+#### Category detail
+
+![Category detail](public/images/screenshots/category_detail.jpg)
+
+#### Article detail
+
+![Article detail](public/images/screenshots/article_detail.jpg)
+
+#### Login (test@test.com / demo)
+
+![Login](public/images/screenshots/login.jpg)
+
+#### Dashboard
+
+![Dashboard](public/images/screenshots/dashboard.png)
+
+#### Articles, with quick rename
+
+![Articles](public/images/screenshots/admin_articles.png)
+
+#### Edit article
+
+![Edit article](public/images/screenshots/admin_article_edit.png)
+
+#### Stored projections
+
+![Stored projections](public/images/screenshots/admin_projection_inspector.png)
+
+#### Sync health
+
+![Sync health](public/images/screenshots/admin_sync_health.png)
 
 ## Contributing
 
-Please see [Contributing](CONTRIBUTING.md) for details
+Please see [Contributing](CONTRIBUTING.md) for details.
 
 ## Security
 

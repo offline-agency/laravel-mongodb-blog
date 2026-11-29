@@ -1,0 +1,21 @@
+// Public blog: the Start Bootstrap Clean Blog 6 theme compiled against Bootstrap 5.3.
+@import 'startbootstrap-clean-blog/src/scss/variables';
+@import 'bootstrap/scss/bootstrap';
+@import 'startbootstrap-clean-blog/src/scss/global';
+@import 'startbootstrap-clean-blog/src/scss/components/buttons';
+@import 'startbootstrap-clean-blog/src/scss/components/forms';
+@import 'startbootstrap-clean-blog/src/scss/components/navbar';
+@import 'startbootstrap-clean-blog/src/scss/sections/footer';
+@import 'startbootstrap-clean-blog/src/scss/sections/masthead';
+@import 'startbootstrap-clean-blog/src/scss/sections/post';
+
+@import '@fortawesome/fontawesome-free/css/all.min.css';
+
+.category-badge {
+    text-decoration: none;
+    font-family: $font-family-sans-serif;
+}
+
+.comment + .comment {
+    border-top: 1px solid $gray-200;
+}

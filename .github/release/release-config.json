@@ -1,0 +1,13 @@
+{
+  "base_branch": "main",
+  "ci_workflow": "Laravel",
+  "required_jobs": ["Tests (PHP 8.6)", "Benchmark smoke"],
+  "activation_pr": 7,
+  "first_version": "1.0.0",
+  "labels": {
+    "release:major": "major",
+    "release:minor": "minor",
+    "release:patch": "patch"
+  },
+  "default_bump": "patch"
+}

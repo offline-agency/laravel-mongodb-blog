@@ -3,79 +3,55 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\CategoryRequest;
 use App\Models\Category;
-use Illuminate\Http\Request;
-use Illuminate\Support\Str;
+use App\Services\CategoryWriter;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\View\View;
 
+/**
+ * The admin category screens. The forms are Livewire components (App\Livewire\Admin);
+ * the POST actions below accept the same fields for plain HTML form submissions.
+ */
 class CategoryCrudController extends Controller
 {
-    //List of all categories
-    public function index()
+    public function __construct(private readonly CategoryWriter $writer) {}
+
+    public function index(): View
     {
-        $categories = Category::orderBy('publication_date', 'desc')->simplePaginate(10);
-
-        return view('admin.categories.index')->with([
-            'categories' => $categories
-        ]);
-    }
-
-    //Create Category
-    public function create()
-    {
-        return view('admin.categories.create')->with([
-          //
-        ]);
-    }
-
-    //Store Category
-    public function store(Request $request)
-    {
-        $arr = [];
-
-        $category = new Category;
-        $arr['slug'] = Str::slug($request->input('name'));
-
-        $category->storeWithSync($request, $arr);
-
-        return view('admin.categories.index');
-
-    }
-
-    //Edit Category
-    public function edit($id)
-    {
-        $category = Category::find($id);
-        return view('admin.categories.edit')->with([
-            'category' => $category
-        ]);
-    }
-
-    //Update Category
-    public function update(Request $request, $id)
-    {
-        $category = Category::find($id);
-
-        $arr = [];
-
-        $arr['slug'] = Str::slug($request->input('name'));
-        $arr['articles'] = processRelatedArticles($category->articles);
-
-        $category->updateWithSync($request, $arr);
-
         return view('admin.categories.index');
     }
 
-    //Destroy Category
-    public function destroy($id)
+    public function create(): View
     {
-        $category = Category::find($id);
+        return view('admin.categories.create');
+    }
 
-        $category->save();
+    public function store(CategoryRequest $request): RedirectResponse
+    {
+        $category = $this->writer->create($request->category());
 
-        return view('admin.categories.index');
+        return redirect()->route('admin.category-index')
+            ->with('status', 'Category "'.getTranslatedContent($category->name).'" created.');
+    }
+
+    public function edit(string $id): View
+    {
+        return view('admin.categories.edit', ['category' => Category::findOrFail($id)]);
+    }
+
+    public function update(CategoryRequest $request, string $id): RedirectResponse
+    {
+        $category = $this->writer->update(Category::findOrFail($id), $request->category());
+
+        return redirect()->route('admin.category-index')
+            ->with('status', 'Category "'.getTranslatedContent($category->name).'" updated.');
+    }
+
+    public function destroy(string $id): RedirectResponse
+    {
+        $this->writer->delete(Category::findOrFail($id));
+
+        return redirect()->route('admin.category-index')->with('status', 'Category deleted.');
     }
 }
-
-
-
-

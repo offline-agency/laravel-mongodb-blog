@@ -2,7 +2,7 @@
 
 namespace App\Console\Commands;
 use Illuminate\Console\Command;
-use OfflineAgency\MongoAutoSync\Http\Models\MDModel;
+use Illuminate\Database\Eloquent\Model;
 
 class DropCollection extends Command {
     /**
@@ -33,49 +33,43 @@ class DropCollection extends Command {
      *
      * @return mixed
      */
-    public function handle() {
-        $collection_name = $this->argument( 'collection_name' );
+    public function handle(): int
+    {
+        $collection_name = (string) $this->argument('collection_name');
 
         $model = $this->getModelPathByName($collection_name);
+        if ($model === null) {
+            $this->error(sprintf('No model named "%s" in app/Models.', $collection_name));
 
-        if(!is_null($model)){
-
-            $model = $model->all();
-
-            $count = $model->count();
-            $bar   = $this->output->createProgressBar( $count );
-
-            if($count > 0){
-                for ( $i = 0; $i <= $count-1; $i ++ ) {
-                    $bar->advance();
-                    $this->line(' Destroy row #' . ($i+1));
-                    $model[$i]->destroyWithSync();
-                }
-            }else{
-                $this->warn('No record found on collection ' . strtolower($collection_name));
-            }
-        }else{
-            $this->error('Error Model not found \n');
+            return self::FAILURE;
         }
 
+        $rows = $model->all();
+        $count = $rows->count();
+        if ($count === 0) {
+            $this->warn('No record found on collection '.strtolower($collection_name));
+
+            return self::SUCCESS;
+        }
+
+        $bar = $this->output->createProgressBar($count);
+        foreach ($rows as $i => $row) {
+            $bar->advance();
+            $this->line(' Destroy row #'.($i + 1));
+            method_exists($row, 'destroyWithSync') ? $row->destroyWithSync() : $row->delete();
+        }
+
+        return self::SUCCESS;
     }
 
-
-    /**
-     * @param string|null $collection_name
-     *
-     * @return MDModel
-     */
-    private function getModelPathByName(?string $collection_name)
+    private function getModelPathByName(string $collection_name): ?Model
     {
-        $path = app_path() . "/Models";
+        $class = $this->searchOnModels(app_path('Models'), $collection_name);
 
-        $modelPath = $this->searchOnModels($path, $collection_name);
-
-        return new $modelPath;
+        return $class !== '' && is_subclass_of($class, Model::class) ? new $class : null;
     }
 
-    private function searchOnModels(string $path, ?string $collection_name)
+    private function searchOnModels(string $path, string $collection_name): string
     {
         $out = "";
 
@@ -86,7 +80,7 @@ class DropCollection extends Command {
             }
             $filename = $path . '/' . $result;
             if (is_dir($filename)) {
-                $out = $this->searchOnModels($filename, $collection_name);
+                $out = $this->searchOnModels($filename, $collection_name) ?: $out;
             } else if (strtolower(substr($result, 0, -4)) == strtolower($collection_name)) {
                 return 'App\Models\\' . substr($result, 0, -4);
             }

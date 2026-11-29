@@ -3,84 +3,55 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\ArticleRequest;
 use App\Models\Article;
-use App\Models\Category;
-use Illuminate\Http\Request;
-use Illuminate\Support\Str;
+use App\Services\ArticleWriter;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\View\View;
 
+/**
+ * The admin article screens. The forms are Livewire components (App\Livewire\Admin);
+ * the POST actions below accept the same fields for plain HTML form submissions.
+ */
 class ArticleCrudController extends Controller
 {
-    //List of all articles
-    public function index()
-    {
-        $articles = Article::orderBy('publication_date', 'desc')->simplePaginate(10);
+    public function __construct(private readonly ArticleWriter $writer) {}
 
-        return view('admin.articles.index')->with([
-            'articles' => $articles
-        ]);
+    public function index(): View
+    {
+        return view('admin.articles.index');
     }
 
-
-    //Create Article
-    public function create()
+    public function create(): View
     {
-        $categories = Category::all();
-
-        return view('admin.articles.create')->with([
-            'categories' => $categories
-        ]);
+        return view('admin.articles.create');
     }
 
-
-    //Store Article
-    public function store(Request $request)
+    public function store(ArticleRequest $request): RedirectResponse
     {
-        $arr = [];
+        $article = $this->writer->create($request->article());
 
-        $article = new Article;
-
-        $arr['autoincrement_id'] = getAID( $article );
-        $arr['slug'] = Str::slug($arr['title']) . "-" .  $arr['autoincrement_id'];
-
-        $article->storeWithSync($request, $arr);
-
-        return redirect()->route('admin.article-index');
-
+        return redirect()->route('admin.article-index')
+            ->with('status', 'Article "'.getTranslatedContent($article->title).'" created.');
     }
 
-    //Edit Article
-    public function edit($id)
+    public function edit(string $id): View
     {
-        $article = Article::find($id);
-        $categories = Category::all();
-
-        return view('admin.articles.edit')->with([
-            'article' => $article,
-            'categories' => $categories
-        ]);
+        return view('admin.articles.edit', ['article' => Article::findOrFail($id)]);
     }
 
-    //Update Article
-    public function update(Request $request, $id)
+    public function update(ArticleRequest $request, string $id): RedirectResponse
     {
-        $article = Article::find($id);
+        $article = $this->writer->update(Article::findOrFail($id), $request->article());
 
-        $arr = [];
-        $arr['autoincrement_id'] = getAID( $article );
-        $arr['slug'] = Str::slug($arr['title']) . "-" .  $arr['autoincrement_id'];
-
-        $article->updateWithSync($request, $arr);
-
-        return redirect()->route('admin.article.index');
+        return redirect()->route('admin.article-index')
+            ->with('status', 'Article "'.getTranslatedContent($article->title).'" updated.');
     }
 
-    //Destroy Article
-    public function destroy($id)
+    public function destroy(string $id): RedirectResponse
     {
-        $article = Article::find($id);
+        $this->writer->delete(Article::findOrFail($id));
 
-        $article->destroyWithSync();
-
-        return view('admin.article.index');
+        return redirect()->route('admin.article-index')->with('status', 'Article deleted.');
     }
 }

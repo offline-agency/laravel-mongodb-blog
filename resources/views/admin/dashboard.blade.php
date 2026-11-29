@@ -1,74 +1,43 @@
 @extends('layouts.backend')
 
 @section('content')
+    <h1 class="h3 mb-4">Dashboard</h1>
 
-    <!-- Page Heading -->
-    <div class="d-sm-flex align-items-center justify-content-between mb-4">
-        <h1 class="h3 mb-0 text-gray-800">Dashboard</h1>
+    <div class="row g-4 mb-4">
+        @foreach ([
+            ['Articles', $articles_counter, 'far fa-newspaper', 'primary', route('admin.article-index')],
+            ['Categories', $categories_counter, 'fas fa-tag', 'success', route('admin.category-index')],
+            ['Users', $users_counter, 'fas fa-user', 'info', null],
+        ] as [$label, $count, $icon, $color, $href])
+            <div class="col-xl-3 col-md-6">
+                <div class="card border-0 border-start border-4 border-{{ $color }} shadow-sm h-100">
+                    <div class="card-body d-flex align-items-center">
+                        <div class="flex-grow-1">
+                            <div class="text-uppercase small fw-bold text-{{ $color }}">{{ $label }}</div>
+                            <div class="h4 mb-0" data-counter="{{ strtolower($label) }}">{{ $count }}</div>
+                        </div>
+                        <i class="{{ $icon }} fa-2x text-body-tertiary"></i>
+                    </div>
+                    @if ($href)
+                        <a href="{{ $href }}" class="stretched-link" aria-label="Open {{ $label }}"></a>
+                    @endif
+                </div>
+            </div>
+        @endforeach
     </div>
 
-    <!-- Content Row -->
-    <div class="row">
-
-        <!-- Articles Widget Counter -->
-        <div class="col-xl-3 col-md-6 mb-4">
-            <div class="card border-left-primary shadow h-100 py-2">
-                <div class="card-body">
-                    <div class="row no-gutters align-items-center">
-                        <div class="col mr-2">
-                            <div class="text-xs font-weight-bold text-primary text-uppercase mb-1">
-                                Articles
-                            </div>
-                            <div class="h5 mb-0 font-weight-bold text-gray-800">{{ $articles_counter }}</div>
-                        </div>
-                        <div class="col-auto">
-                            <i class="far fa-newspaper fa-2x text-gray-300"></i>
-                        </div>
-                    </div>
-                </div>
-            </div>
+    <div class="card border-0 shadow-sm">
+        <div class="card-body">
+            <h2 class="h5">How this demo stores a link</h2>
+            <p class="mb-2">
+                Each article embeds a copy of its categories (<code>Article.categories</code>) and each category embeds a copy of its articles
+                (<code>Category.articles</code>). <code>storeWithSync()</code>, <code>updateWithSync()</code> and <code>destroyWithSync()</code>
+                keep both copies in step. Open an article to inspect the two documents.
+            </p>
+            <p class="mb-0 small text-secondary">
+                Target sync: <strong>{{ config('laravel-mongo-auto-sync.use_background_sync') ? 'background (queued SyncTargetJob)' : 'synchronous' }}</strong>.
+                <a href="{{ route('admin.sync') }}">Sync health</a> runs the package's maintenance commands.
+            </p>
         </div>
-
-        <!-- Categories Widget Counter -->
-        <div class="col-xl-3 col-md-6 mb-4">
-            <div class="card border-left-success shadow h-100 py-2">
-                <div class="card-body">
-                    <div class="row no-gutters align-items-center">
-                        <div class="col mr-2">
-                            <div class="text-xs font-weight-bold text-success text-uppercase mb-1">
-                                Categories
-                            </div>
-                            <div class="h5 mb-0 font-weight-bold text-gray-800">
-                                {{ $categories_counter }}
-                            </div>
-                        </div>
-                        <div class="col-auto">
-                            <i class="fas fa-tag fa-2x text-gray-300"></i>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Users Widget Counter -->
-        <div class="col-xl-3 col-md-6 mb-4">
-            <div class="card border-left-success shadow h-100 py-2">
-                <div class="card-body">
-                    <div class="row no-gutters align-items-center">
-                        <div class="col mr-2">
-                            <div class="text-xs font-weight-bold text-success text-uppercase mb-1">
-                                Users
-                            </div>
-                            <div class="h5 mb-0 font-weight-bold text-gray-800">
-                                {{ $users_counter }}
-                            </div>
-                        </div>
-                        <div class="col-auto">
-                            <i class="fas fa-users fa-2x text-gray-300"></i>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
+    </div>
 @endsection

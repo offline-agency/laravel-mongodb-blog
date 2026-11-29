@@ -6,3 +6,7 @@
 /storage/*.key
 /vendor
 .env
+/.phpunit.cache
+.phpunit.result.cache
+/public/build
+/public/hot
