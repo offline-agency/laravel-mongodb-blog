@@ -45,6 +45,29 @@ return [
             ]),
         ],
 
+        // php artisan blog:benchmark: the hand-written MongoDB synchronisation (config/benchmark.php)
+        'benchmark_mongodb_manual' => [
+            'driver' => 'mongodb',
+            'host' => env('BENCH_MONGO_HOST', env('MONGO_HOST', '127.0.0.1')),
+            'port' => env('BENCH_MONGO_PORT', env('MONGO_PORT', 27017)),
+            'database' => env('BENCH_MONGO_MANUAL_DATABASE', 'blog_bench_manual'),
+        ],
+
+        // php artisan blog:benchmark: articles, categories and an indexed pivot table
+        'benchmark_mysql' => [
+            'driver' => 'mysql',
+            'host' => env('BENCH_MYSQL_HOST', '127.0.0.1'),
+            'port' => env('BENCH_MYSQL_PORT', '3306'),
+            'database' => env('BENCH_MYSQL_DATABASE', 'blog_bench'),
+            'username' => env('BENCH_MYSQL_USERNAME', 'root'),
+            'password' => env('BENCH_MYSQL_PASSWORD', ''),
+            'charset' => 'utf8mb4',
+            'collation' => 'utf8mb4_unicode_ci',
+            'prefix' => '',
+            'strict' => true,
+            'engine' => 'InnoDB',
+        ],
+
         'sqlite' => [
             'driver' => 'sqlite',
             'url' => env('DB_URL'),
