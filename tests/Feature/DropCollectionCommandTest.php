@@ -26,4 +26,15 @@ class DropCollectionCommandTest extends TestCase
             ->expectsOutputToContain('No record found on collection category')
             ->assertSuccessful();
     }
+
+    public function test_an_unknown_model_is_reported_and_nothing_is_deleted(): void
+    {
+        $this->seedCategory('Travel');
+
+        $this->artisan('drop:collection', ['collection_name' => 'nope'])
+            ->expectsOutputToContain('No model named "nope"')
+            ->assertFailed();
+
+        $this->assertSame(1, Category::count());
+    }
 }
