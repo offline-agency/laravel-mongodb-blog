@@ -1,6 +1,23 @@
 # Memoria upgrade PHP
 
-## Ultima esecuzione: 2026-11-27, PHP 8.6 (port a Laravel 13)
+## Ultima esecuzione: 2026-11-29, PR #7 (PHP 8.6, AutoSync 4.0 develop, Livewire 4)
+- **Vincolo PHP: `^8.6`** (su richiesta: "upgrade a php 8.6"). CI e `composer.lock` solo su 8.6. Scelta reversibile: per tornare a 8.4-8.6 riportare `"php": "^8.4"`, rigenerare il lock con php84 e rimettere la matrice in `.github/workflows/laravel.yml`.
+- **laravel-mongo-auto-sync: `dev-develop as 4.0.0`** dal repository `vcs` (PR [#40](https://github.com/offline-agency/laravel-mongo-auto-sync/pull/40), head 2f7ce7a). Non più il branch `chore/php-8.6-upgrade` della PR #101, che resta aperta.
+- **Passaggio a `^4.0` ancora in sospeso.** Quando 4.0.0 è su Packagist: `^4.0`, togliere il `vcs`, rigenerare il lock, test, commit `chore(deps): require laravel-mongo-auto-sync ^4.0`.
+- **Differenze di develop che hanno guidato il codice:**
+  - #55: una richiesta full deve contenere ogni relazione, quindi i writer mandano sempre `categories` e `comments`.
+  - `getAID()` è stato rimosso: c'è un contatore atomico in `App\Support\ArticleNumber`.
+  - `$collection` → `$table`.
+  - Le istanze in memoria non aggiornate puliscono i target sbagliati: i writer rileggono il modello prima di scrivere.
+- **Bug upstream:** `MainMongoTrait::boot` registra un observer tipizzato `MDModel` su ogni classe che usa il trait. `App\User` (non MDModel) andava in `TypeError` su `save()`, per questo ora non usa più i trait.
+- **Frontend:** Vite 8, Bootstrap 5.3.9, Clean Blog 6.0.9 compilato da SCSS, Font Awesome 7, admin Livewire 4. Rimossi laravel-mix e sb-admin-2.
+- **Aggiunti:**
+  - `php artisan blog:benchmark` (`docs/benchmarks/`);
+  - workflow `release.yml` e `release-label.yml`;
+  - indici MongoDB via migration;
+  - `compose.yaml` (mongo 8.0, mysql 8.4).
+
+## Esecuzione precedente: 2026-11-27, PHP 8.4-8.6 (port a Laravel 13)
 - Modalità: **LEGACY**, PHP supportati 8.4, 8.5, 8.6. Motivo: Laravel 6 non supporta PHP 8.4; CI su PHP 7.3; vincolo `php ^7.2`.
 - Applicazione Laravel (`type: project`), non fork. Branch: `chore/php-8.6-upgrade`.
 - Binari Herd: php84 (8.4.28), php85 (8.5.13), php86 (8.6.0), tutti con `ext-mongodb`. Nessun driver di coverage.

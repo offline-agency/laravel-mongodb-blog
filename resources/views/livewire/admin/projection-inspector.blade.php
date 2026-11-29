@@ -1,4 +1,4 @@
-<div class="card border-0 shadow-sm">
+<div class="card border-0 shadow-sm" data-inspector>
     <div class="card-header bg-white d-flex align-items-center">
         <h2 class="h6 mb-0">Stored projections</h2>
         <button type="button" class="btn btn-sm btn-outline-secondary ms-auto" wire:click="$refresh">
