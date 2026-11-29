@@ -8,14 +8,15 @@
     ],
     "license": "MIT",
     "require": {
-        "php": "^8.4",
+        "php": "^8.6",
         "ext-json": "*",
         "ext-mongodb": "*",
         "fakerphp/faker": "^1.24",
         "laravel/framework": "^13.0",
         "laravel/tinker": "^3.0",
         "laravel/ui": "^4.6",
-        "offline-agency/laravel-mongo-auto-sync": "dev-chore/php-8.6-upgrade as 4.0.0"
+        "livewire/livewire": "^4.4",
+        "offline-agency/laravel-mongo-auto-sync": "dev-develop as 4.0.0"
     },
     "require-dev": {
         "mockery/mockery": "^1.6",
