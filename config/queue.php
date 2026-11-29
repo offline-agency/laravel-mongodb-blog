@@ -35,6 +35,17 @@ return [
             'driver' => 'sync',
         ],
 
+        // Jobs stored in the MongoDB "jobs" collection (laravel-mongodb queue driver). Used by the
+        // AutoSync background sync demo: MONGO_AUTO_SYNC_QUEUE_CONNECTION=mongodb.
+        'mongodb' => [
+            'driver' => 'mongodb',
+            'connection' => 'mongodb',
+            'collection' => env('MONGO_QUEUE_COLLECTION', 'jobs'),
+            'queue' => env('MONGO_QUEUE', 'default'),
+            'retry_after' => (int) env('MONGO_QUEUE_RETRY_AFTER', 90),
+            'after_commit' => false,
+        ],
+
         'database' => [
             'driver' => 'database',
             'connection' => env('DB_QUEUE_CONNECTION'),
@@ -122,7 +133,7 @@ return [
 
     'failed' => [
         'driver' => env('QUEUE_FAILED_DRIVER', 'database-uuids'),
-        'database' => env('DB_CONNECTION', 'sqlite'),
+        'database' => env('DB_CONNECTION', 'mongodb'),
         'table' => 'failed_jobs',
     ],
 

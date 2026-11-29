@@ -33,5 +33,8 @@
         <env name="MONGO_DATABASE" value="blog_testing"/>
         <env name="MONGO_USERNAME" value=""/>
         <env name="MONGO_PASSWORD" value=""/>
+        <!-- AutoSync runs synchronously in the tests; background sync is exercised with Queue::fake(). -->
+        <env name="MONGO_AUTO_SYNC_BACKGROUND_SYNC" value="false" force="true"/>
+        <env name="MONGO_AUTO_SYNC_QUEUE_CONNECTION" value="" force="true"/>
     </php>
 </phpunit>

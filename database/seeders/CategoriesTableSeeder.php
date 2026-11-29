@@ -2,43 +2,33 @@
 
 namespace Database\Seeders;
 
-
-use App\Models\Category;
-use Carbon\Carbon;
+use App\Services\CategoryWriter;
+use App\Support\BlogImages;
 use Faker\Factory;
 use Illuminate\Database\Seeder;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 
-class CategoriesTableSeeder  extends Seeder
+class CategoriesTableSeeder extends Seeder
 {
+    public const COUNT = 10;
 
-    public function run()
+    public function run(CategoryWriter $writer): void
     {
-        Carbon::setLocale( cl());
-        $categories_number = 10;
+        $faker = Factory::create('en_US');
+        $faker->seed(2026);
+        $images = BlogImages::all();
+        $names = [];
 
-        $img_path = public_path('images/blog/');
+        while (count($names) < self::COUNT) {
+            $names[Str::slug($name = ucfirst($faker->unique()->word()))] = $name;
+        }
 
-        $medias = getMedias($img_path);
-
-        for ($i = 0; $i <= $categories_number-1; $i++) {
-            $faker = Factory::create( cl() );
-
-            $arr = [];
-            $category = new Category;
-
-            $arr['name'] = ucfirst($faker->word());
-            $arr['slug'] =  Str::slug($arr['name']);
-            $arr['description'] = $faker->paragraph();
-            $arr['media_path'] = $faker->randomElement( $medias );
-            $arr['articles'] = json_encode([]);
-
-            $request = new Request;
-            $category->storeWithSync($request,$arr);
-
-            gc_collect_cycles(); //Required to optmize Faker performance
+        foreach ($names as $name) {
+            $writer->create([
+                'name' => $name,
+                'description' => $faker->paragraph(),
+                'media_path' => $faker->randomElement($images),
+            ]);
         }
     }
 }

@@ -1,0 +1,40 @@
+// Admin panel: plain Bootstrap 5.3 (the SB Admin 2 theme has no Bootstrap 5 release).
+$primary: #4e73df;
+$font-family-sans-serif: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+
+@import 'bootstrap/scss/bootstrap';
+@import '@fortawesome/fontawesome-free/css/all.min.css';
+
+.admin-sidebar {
+    width: 15rem;
+    min-height: 100vh;
+    background: linear-gradient(180deg, $primary 10%, darken($primary, 20%) 100%);
+
+    .nav-link {
+        color: rgba($white, .8);
+        border-radius: $border-radius;
+
+        &:hover,
+        &.active {
+            color: $white;
+            background: rgba($white, .12);
+        }
+    }
+
+    .sidebar-heading {
+        color: rgba($white, .5);
+        font-size: .7rem;
+        letter-spacing: .08em;
+        text-transform: uppercase;
+    }
+}
+
+.projection {
+    max-height: 22rem;
+    font-size: .75rem;
+}
+
+.login-visual {
+    background: url('/images/dog.jpeg') center / cover;
+    min-height: 22rem;
+}

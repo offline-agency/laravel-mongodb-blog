@@ -4,11 +4,11 @@ namespace Tests\Concerns;
 
 use App\Models\Article;
 use App\Models\Category;
+use App\Services\ArticleWriter;
+use App\Services\CategoryWriter;
 use App\User;
-use Carbon\Carbon;
 use Database\Seeders\UsersTableSeeder;
-use Illuminate\Http\Request;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\DB;
 
 trait SeedsBlog
 {
@@ -23,51 +23,85 @@ trait SeedsBlog
     }
 
     /**
-     * Create a category the same way the seeders do.
+     * Create a category the same way the admin does.
      */
-    protected function seedCategory(string $name = 'Travel'): Category
+    protected function seedCategory(string $name = 'Travel', string $image = 'dog.jpeg'): Category
     {
-        $category = new Category;
-
-        $category->storeWithSync(new Request, [
+        return app(CategoryWriter::class)->create([
             'name' => $name,
-            'slug' => Str::slug($name),
             'description' => 'About '.$name,
-            'media_path' => 'dog.jpeg',
-            'articles' => json_encode([]),
+            'media_path' => $image,
         ]);
-
-        return Category::where('slug.'.cl(), Str::slug($name))->firstOrFail();
     }
 
     /**
-     * Create an article linked to the given category the same way the seeders do.
+     * Create an article linked to the given categories the same way the admin does.
+     *
+     * @param  Category|list<Category>  $categories
      */
-    protected function seedArticle(Category $category, string $title = 'Hello Mongo'): Article
+    protected function seedArticle(Category|array $categories, string $title = 'Hello Mongo'): Article
     {
-        $article = new Article;
-        $autoincrementId = getAID($article);
+        return app(ArticleWriter::class)->create($this->articleInput($categories, $title));
+    }
 
-        $mini = new \stdClass;
-        $mini->ref_id = $category->id;
-        $mini->name = getTranslatedContent($category->name);
-        $mini->slug = getTranslatedContent($category->slug);
-        $mini->description = getTranslatedContent($category->description);
-        $mini->img_path = $category->img_path;
+    /**
+     * @param  Category|list<Category>  $categories
+     * @return array{title: string, excerpt: string, content: string, author: string, media_path: string, publication_date: string, category_ids: list<string>}
+     */
+    protected function articleInput(Category|array $categories, string $title = 'Hello Mongo'): array
+    {
+        $categories = $categories instanceof Category ? [$categories] : $categories;
 
-        $article->storeWithSync(new Request, [
+        return [
             'title' => $title,
             'excerpt' => 'Excerpt of '.$title,
             'content' => 'Content of '.$title,
-            'autoincrement_id' => $autoincrementId,
-            'slug' => Str::slug($title).'-'.$autoincrementId,
-            'publication_date' => Carbon::parse('2026-03-14 10:00:00')->toDateTimeString(),
             'author' => 'Jane Doe',
             'media_path' => 'dog.jpeg',
-            'categories' => json_encode([$mini]),
-        ]);
+            'publication_date' => '2026-03-14 10:00:00',
+            'category_ids' => array_map(fn (Category $category) => (string) $category->getKey(), $categories),
+        ];
+    }
 
-        return Article::where('slug.'.cl(), Str::slug($title).'-'.$autoincrementId)->firstOrFail();
+    /**
+     * The persisted document, read straight from MongoDB (no model cache, no accessors).
+     *
+     * @return array<string, mixed>|null
+     */
+    protected function rawDocument(string $collection, string $id): ?array
+    {
+        $document = DB::connection('mongodb')->getDatabase()->selectCollection($collection)->findOne(
+            ['_id' => new \MongoDB\BSON\ObjectId($id)],
+            ['typeMap' => ['root' => 'array', 'document' => 'array', 'array' => 'array']],
+        );
+
+        return $document;
+    }
+
+    /**
+     * The ref_id values of an embedded list in a raw document, as strings.
+     *
+     * @param  array<string, mixed>|null  $document
+     * @return list<string>
+     */
+    protected function refIds(?array $document, string $field): array
+    {
+        return array_map(fn (array $mini) => (string) $mini['ref_id'], $document[$field] ?? []);
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $document
+     * @return array<string, mixed>|null
+     */
+    protected function embedded(?array $document, string $field, string $refId): ?array
+    {
+        foreach ($document[$field] ?? [] as $mini) {
+            if ((string) $mini['ref_id'] === $refId) {
+                return $mini;
+            }
+        }
+
+        return null;
     }
 
     protected function articleSlug(Article $article): string

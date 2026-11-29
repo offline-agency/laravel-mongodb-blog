@@ -24,6 +24,17 @@ class AuthenticationTest extends TestCase
         $this->assertAuthenticated();
     }
 
+    public function test_remember_me_stores_a_token_on_the_user(): void
+    {
+        $this->seedUser();
+
+        $this->post('/login', ['email' => 'test@test.com', 'password' => 'demo', 'remember' => 'on'])
+            ->assertRedirect('/admin/dashboard');
+
+        $this->assertAuthenticated();
+        $this->assertNotEmpty(\App\User::where('email', 'test@test.com')->first()->remember_token);
+    }
+
     public function test_login_fails_with_a_wrong_password(): void
     {
         $this->seedUser();

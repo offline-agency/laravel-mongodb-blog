@@ -39,13 +39,10 @@ return [
             'database' => env('MONGO_DATABASE', 'mydatabase'),
             'username' => env('MONGO_USERNAME', ''),
             'password' => env('MONGO_PASSWORD', ''),
-            'options' => [
-                env('MONGO_OPTION_NAME', 'db') => env('MONGO_DB_AUTH', 'admin'), // sets the authentication database required by mongo 3
-                'retryWrites' => false,
-            ],
-            'dump' => [
-                'mongodb_user_auth' => env('MONGO_DB_AUTH', 'admin'), // Auth for laravel backup plugin
-            ],
+            // authSource is only sent when credentials are configured (the quick start runs without auth).
+            'options' => array_filter([
+                'authSource' => env('MONGO_USERNAME') ? env('MONGO_AUTH_SOURCE', 'admin') : null,
+            ]),
         ],
 
         'sqlite' => [

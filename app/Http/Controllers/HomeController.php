@@ -7,56 +7,57 @@ use App\Models\Category;
 
 class HomeController extends Controller
 {
-    /**
-     * Create a new controller instance.
-     *
-     * @return void
-     */
-    public function __construct()
-    {
-        //
-    }
-
     public function blog()
     {
-        $articles = Article::orderBy('publication_date', 'desc')->simplePaginate(10);
+        $articles = Article::orderBy('publication_date', 'desc')
+            ->orderBy('autoincrement_id', 'desc')
+            ->simplePaginate(10);
 
         return view('blog.index')->with([
-            'articles' => $articles
+            'articles' => $articles,
         ]);
     }
 
     public function articleDetail($slug)
     {
-        $article = Article::where('slug.' . cl(), $slug)->first();
+        $article = Article::where('slug.'.cl(), $slug)->first();
 
-        if (!(is_null($article))) {
-            return view('blog.detail')->with([
-                'article' => $article
-            ]);
-        }else{
-            abort(404);
-        }
+        abort_if(is_null($article), 404);
+
+        return view('blog.detail')->with([
+            'article' => $article,
+        ]);
     }
 
     public function categoryList()
     {
-        $categories = Category::all();
+        $categories = Category::orderBy('name.'.cl())->get();
 
         return view('category.list')->with([
-           'categories' => $categories
+            'categories' => $categories,
         ]);
     }
 
+    /**
+     * The category page reads the articles collection: it matches the MiniCategory copies
+     * embedded in Article.categories, so one indexed query returns the page with the
+     * categories of every article. Category.articles is the reverse copy, kept for screens
+     * that start from the category (the admin list, a sidebar, a feed).
+     */
     public function categoryDetail($slug)
     {
-        $category = Category::where('slug.' . cl(), $slug)->first();
+        $category = Category::where('slug.'.cl(), $slug)->first();
 
-        $articles = Article::where('categories.slug.' . cl(), $slug)->simplePaginate(10);
+        abort_if(is_null($category), 404);
+
+        $articles = Article::where('categories.slug.'.cl(), $slug)
+            ->orderBy('publication_date', 'desc')
+            ->orderBy('autoincrement_id', 'desc')
+            ->simplePaginate(10);
 
         return view('category.detail')->with([
             'category' => $category,
-            'articles' => $articles
+            'articles' => $articles,
         ]);
     }
 }

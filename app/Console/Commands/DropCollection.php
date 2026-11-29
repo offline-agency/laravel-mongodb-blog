@@ -49,7 +49,7 @@ class DropCollection extends Command {
                 for ( $i = 0; $i <= $count-1; $i ++ ) {
                     $bar->advance();
                     $this->line(' Destroy row #' . ($i+1));
-                    $model[$i]->destroyWithSync();
+                    method_exists($model[$i], 'destroyWithSync') ? $model[$i]->destroyWithSync() : $model[$i]->delete();
                 }
             }else{
                 $this->warn('No record found on collection ' . strtolower($collection_name));
