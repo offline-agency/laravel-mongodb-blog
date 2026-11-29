@@ -1,0 +1,56 @@
+name: Release
+
+# Tags and releases a merged pull request once CI has passed on its merge commit.
+# Versions: v1.0.0 for the activation pull request (.github/release/release-config.json), then
+# release:major, release:minor or release:patch; no label is a patch. See README, "Releases".
+
+on:
+  pull_request_target:
+    types: [closed]
+    branches: [main]
+  workflow_run:
+    workflows: [Laravel]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request to release (earlier unreleased ones go first)
+        required: true
+        type: string
+      dry_run:
+        description: Only report what would be released
+        type: boolean
+        default: true
+
+permissions: {}
+
+# one release run at a time, none cancelled: each one reconciles everything pending
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # annotated tags and releases
+      pull-requests: read
+      checks: read
+    steps:
+      # the script always comes from the default branch, never from the pull request head
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/release
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Release script tests
+        run: node --test .github/release/
+      - name: Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node .github/release/release.mjs

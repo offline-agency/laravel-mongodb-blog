@@ -1,0 +1,29 @@
+name: Release label
+
+on:
+  pull_request:
+    types: [opened, reopened, labeled, unlabeled, synchronize]
+
+permissions: {}
+
+jobs:
+  release-label:
+    name: Release label
+    runs-on: ubuntu-latest
+    steps:
+      - name: At most one known release label
+        env:
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          release=$(jq -r '[.[] | select(startswith("release:"))] | sort | join(", ")' <<<"$LABELS")
+          unknown=$(jq -r '[.[] | select(startswith("release:")) | select(IN("release:major", "release:minor", "release:patch") | not)] | join(", ")' <<<"$LABELS")
+          count=$(jq '[.[] | select(startswith("release:"))] | length' <<<"$LABELS")
+          if [ -n "$unknown" ]; then
+            echo "::error::Unknown release label: $unknown. Use release:major, release:minor or release:patch."
+            exit 1
+          fi
+          if [ "$count" -gt 1 ]; then
+            echo "::error::Conflicting release labels: $release. Keep one of them."
+            exit 1
+          fi
+          echo "Release bump: ${release:-patch (no label)}"
