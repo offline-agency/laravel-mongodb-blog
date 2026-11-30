@@ -237,7 +237,7 @@ Every pull request merged into `main` becomes a release once CI has passed on it
 - A run releases every pending pull request in merge order: one that was missed is released before the one that triggered the run. A tag without its release gets the release. A release tag pointing at another commit stops the run.
 - Runs are serialized. A manual run (**Actions → Release → Run workflow**) is a dry run unless `dry_run` is unchecked, and a dry run sends no write requests.
 
-The workflow listens to `main`, and this repository still uses `master`. Before the first release, the owner renames the branch (**Settings → Branches → rename `master` to `main`**). GitHub retargets open pull requests and redirects the old name. Then mark `Tests (PHP 8.6)`, `Benchmark smoke` and `Release label` as required checks for `main`, and create the three `release:*` labels.
+The workflow listens to `main`. In **Settings → Branches**, mark `Tests (PHP 8.4)`, `Tests (PHP 8.5)`, `Tests (PHP 8.6)`, `Benchmark smoke` and `Release label` as required checks for `main`, so a pull request with a red job cannot be merged and block the releases queued behind it. The three `release:*` labels must exist in the repository.
 
 ## Screenshots
 
