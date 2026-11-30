@@ -31,5 +31,8 @@
         <li class="nav-item">
             <a class="{{ $link('admin.sync') }}" href="{{ route('admin.sync') }}"><i class="fas fa-fw fa-stethoscope me-2"></i> Sync health</a>
         </li>
+        <li class="nav-item">
+            <a class="{{ $link('admin.docs') }}" href="{{ route('admin.docs') }}"><i class="fas fa-fw fa-book me-2"></i> Docs</a>
+        </li>
     </ul>
 </aside>

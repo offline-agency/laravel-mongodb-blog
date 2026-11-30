@@ -9,6 +9,7 @@
 use App\Http\Controllers\Admin\ArticleCrudController;
 use App\Http\Controllers\Admin\CategoryCrudController;
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\DocsController;
 use App\Http\Controllers\Admin\NewsroomController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\HomeController;
@@ -59,6 +60,9 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => 'auth'], fu
     Route::get('/desks', [NewsroomController::class, 'desks'])->name('desk-index');
     Route::get('/desks/create', [NewsroomController::class, 'createDesk'])->name('desk-create');
     Route::get('/desks/{id}/edit', [NewsroomController::class, 'editDesk'])->name('desk-edit');
+
+    // Docs: the repository's Markdown documentation
+    Route::get('/docs/{page?}', [DocsController::class, 'show'])->name('docs');
 
     // Sync health: mongo-sync:check-config, mongo-sync:analyse [--fix], mongo-sync:sync-collection
     Route::view('/sync', 'admin.sync')->name('sync');

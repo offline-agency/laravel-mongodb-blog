@@ -1,7 +1,10 @@
 @extends('layouts.backend')
 
 @section('content')
-    <h1 class="h3 mb-4">Dashboard</h1>
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-4">
+        <h1 class="h3 mb-0 me-auto">Dashboard</h1>
+        <a href="{{ route('admin.docs') }}" class="btn btn-outline-primary"><i class="fas fa-book me-1"></i> Read the docs</a>
+    </div>
 
     <div class="row g-4 mb-4">
         @foreach ([
@@ -106,6 +109,7 @@
             </div>
             <p class="small text-secondary mt-3 mb-0">
                 <a href="{{ route('admin.sync') }}">Sync health</a> lists every relationship and checks the copies on both sides.
+                The <a href="{{ route('admin.docs') }}">docs</a> explain each relationship type, the benchmark and how releases work.
             </p>
         </div>
     </section>
