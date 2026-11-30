@@ -5,6 +5,8 @@
 ![PHP](https://img.shields.io/badge/PHP-8.6-777bb4)
 ![Laravel](https://img.shields.io/badge/Laravel-13-ff2d20)
 ![MongoDB](https://img.shields.io/badge/MongoDB-8.0-47a248)
+[![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)](#testing)
+[![Docker](https://img.shields.io/badge/docker-one%20command-2496ed?logo=docker&logoColor=white)](#with-docker-one-command)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE.md)
 
 A blog built with Laravel 13, MongoDB and [laravel-mongo-auto-sync](https://github.com/offline-agency/laravel-mongo-auto-sync) 4.0. Each article embeds a copy of its categories, and each category embeds a copy of its articles. The package keeps both copies consistent on every create, update and delete.
@@ -14,7 +16,7 @@ Clone it, run it, inspect the stored documents from the admin, and benchmark the
 ## Contents
 
 - [Requirements](#requirements)
-- [Quick start](#quick-start)
+- [Quick start](#quick-start) (one command with Docker)
 - [Walkthrough: one link, two documents](#walkthrough-one-link-two-documents)
 - [Every relationship type](#every-relationship-type)
 - [AutoSync 4.0 features in the demo](#autosync-40-features-in-the-demo)
@@ -33,9 +35,33 @@ Clone it, run it, inspect the stored documents from the admin, and benchmark the
 | Node.js | 20 or later, to build the front end (Vite, Bootstrap 5.3, Livewire 4) |
 | MySQL | 8.4, only for `blog:benchmark` |
 
+With Docker you need none of these: the image brings PHP 8.6 with its extensions and the built front end, and `compose.yaml` adds MongoDB and MySQL.
+
 `offline-agency/laravel-mongo-auto-sync` 4.0 is not on Packagist yet. `composer.json` installs it from the package's `develop` branch ([PR #40](https://github.com/offline-agency/laravel-mongo-auto-sync/pull/40)) as `dev-develop as 4.0.0`, through a `vcs` repository.
 
 ## Quick start
+
+### With Docker: one command
+
+```bash
+git clone https://github.com/offline-agency/laravel-mongodb-blog.git
+cd laravel-mongodb-blog
+docker compose up --build
+```
+
+Open http://localhost:8000 and log in at http://localhost:8000/login with **test@test.com** / **demo**. Docker is the only requirement.
+
+On every start, the container runs `php artisan blog:install`. It creates the indexes, and it seeds the demo data only when the database is empty, so a restart keeps your changes. `docker compose down -v` deletes the data.
+
+| Task | Command |
+|---|---|
+| Use another port | `APP_PORT=8080 docker compose up --build` |
+| Run the benchmark | `docker compose --profile benchmark run --rm app php artisan blog:benchmark --profile=smoke` |
+| Run any Artisan command | `docker compose exec app php artisan mongo-sync:analyse` |
+
+The CI job *Docker one-command install* builds the image and checks the pages on every push.
+
+### Without Docker for PHP
 
 ```bash
 git clone https://github.com/offline-agency/laravel-mongodb-blog.git
@@ -235,10 +261,18 @@ What the numbers say:
 ## Testing
 
 ```bash
-docker compose up -d mongo
-composer test                      # PHPUnit against a real MongoDB
+docker compose up -d mongo mysql
+composer test                      # PHPUnit against a real MongoDB (MySQL for the benchmark test)
 node --test .github/release/release.test.mjs       # release automation, against a mocked GitHub API
 ```
+
+**Coverage: 100% of the lines under `app/`**, measured with pcov in CI. The *Tests (PHP 8.6)* job fails below 100%, and it is a required check on `main`, so the coverage badge cannot go stale. Locally, with pcov or Xdebug installed: `vendor/bin/phpunit --coverage-text`.
+
+A few rules hold that number honestly:
+- Nothing is excluded from the measurement.
+- Code that nothing runs is deleted, not ignored.
+- Machine-dependent code (git state, macOS or Linux hardware) takes its readers as parameters, so every branch is tested on any machine.
+- The benchmark's integrity check is tested on deliberately corrupted data.
 
 The tests use the `blog_testing` database and reset it before every test. `tests/Support/TestDatabaseGuard.php` refuses to drop any other database, and refuses outside the `testing` environment. A `MONGO_DATABASE` exported in your shell therefore makes the tests stop instead of wiping it.
 
@@ -247,12 +281,14 @@ Each test asserts the state stored in MongoDB after a fresh read:
 | File | What it covers |
 |---|---|
 | `SyncLifecycleTest` | create, rename, move and delete, checked on both sides of the link |
+| `EdgeCasesTest` | error paths: a write rejected by AutoSync in every admin form, the comment rate limit, the index migrations |
+| `InstallCommandTest`, `DocsPageTest` | `blog:install` (what the Docker container runs) and the admin docs page |
 | `NewsroomSyncTest`, `NewsroomAdminTest`, `AuthorPagesTest` | the other relationship types (desks and authors), their admin screens, `/newsroom` and the author pages |
 | `ArticleCrudTest`, `CategoryCrudTest` | HTTP CRUD: validation, forged fields, 404s |
 | `LivewireAdminTest` | the walkthrough, driven through the admin components |
 | `AutoSyncFeaturesTest` | the 4.0 features listed above |
 | `ApiUserTest` | `GET /api/user` behind `auth:api`: guests get a JSON 401, tokens see only `id`, `name`, `surname`, `email` |
-| `tests/*/Benchmark` | statistics, target validation, fixtures, and runner failure on any mismatch; also checks that bulk-seeded documents match what `storeWithSync()` writes |
+| `tests/*/Benchmark` | statistics, target validation, fixtures, and runner failure on any mismatch; the smoke profile end to end; the integrity check on corrupted data; also checks that bulk-seeded documents match what `storeWithSync()` writes |
 
 API tokens are stored hashed (`'hash' => true` in `config/auth.php`). Send the plain token as `Authorization: Bearer <token>`.
 

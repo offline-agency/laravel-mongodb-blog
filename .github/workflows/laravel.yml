@@ -69,6 +69,18 @@ jobs:
         run: php artisan mongo-sync:check-config
       - name: PHPUnit with coverage
         run: vendor/bin/phpunit --coverage-text --coverage-clover build/coverage.xml
+      - name: Require 100% line coverage
+        # every statement under app/ (phpunit.xml <source>) must run in the tests
+        run: |
+          php -r '
+            $metrics = simplexml_load_file("build/coverage.xml")->project->metrics;
+            $covered = (int) $metrics["coveredstatements"];
+            $total = (int) $metrics["statements"];
+            $line = sprintf("Line coverage: %.2f%% (%d/%d statements)", 100 * $covered / $total, $covered, $total);
+            echo $line, PHP_EOL;
+            file_put_contents(getenv("GITHUB_STEP_SUMMARY"), "### $line\n", FILE_APPEND);
+            exit($covered === $total ? 0 : 1);
+          '
       - name: Upload the coverage report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -129,3 +141,39 @@ jobs:
         with:
           name: benchmark-smoke
           path: storage/benchmarks/smoke.*
+
+  docker:
+    name: Docker one-command install
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: docker compose up --build
+        run: docker compose up -d --build
+      - name: The blog answers, seeded, with its assets
+        run: |
+          for i in $(seq 1 90); do
+            [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/)" = 200 ] && break
+            sleep 2
+          done
+          for path in / /category /newsroom /authors /authors/ada-lovelace /login /build/manifest.json; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8000$path")
+            echo "$path $code"
+            [ "$code" = 200 ] || exit 1
+          done
+      - name: A restart keeps the data
+        run: |
+          docker compose restart app
+          for i in $(seq 1 60); do
+            docker compose logs app | grep -q 'already has data' && break
+            sleep 2
+          done
+          docker compose logs app | grep -q 'already has data'
+      - name: Logs
+        if: failure()
+        run: docker compose logs
+      - name: Clean up
+        if: always()
+        run: docker compose down -v
