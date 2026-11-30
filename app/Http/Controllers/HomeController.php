@@ -3,7 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\Article;
+use App\Models\Author;
 use App\Models\Category;
+use App\Models\Desk;
 
 class HomeController extends Controller
 {
@@ -58,6 +60,43 @@ class HomeController extends Controller
         return view('category.detail')->with([
             'category' => $category,
             'articles' => $articles,
+        ]);
+    }
+
+    /**
+     * One query on the desks collection: each desk embeds a copy of its head and of its authors.
+     */
+    public function newsroom()
+    {
+        return view('newsroom.index')->with([
+            'desks' => Desk::orderBy('name')->get(),
+        ]);
+    }
+
+    /**
+     * One query: each author embeds a copy of its desk.
+     */
+    public function authorList()
+    {
+        return view('author.list')->with([
+            'authors' => Author::orderBy('name')->get(),
+        ]);
+    }
+
+    /**
+     * Two queries: the author, which embeds its desk, the desk it heads, its website and its links,
+     * then its profile, a separate document (HasOne).
+     */
+    public function authorDetail($slug)
+    {
+        $author = Author::where('slug', $slug)->first();
+
+        abort_if(is_null($author), 404);
+
+        return view('author.detail')->with([
+            'author' => $author,
+            'stored' => $author->getAttributes(),
+            'profile' => $author->profile()->first(),
         ]);
     }
 }

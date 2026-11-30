@@ -275,8 +275,8 @@ abstract class MongoAdapter implements Adapter
         $build = $admin->command(['buildInfo' => 1], self::TYPEMAP)->toArray()[0];
         $hello = $admin->command(['hello' => 1], self::TYPEMAP)->toArray()[0];
         try {
-            $rw = $admin->command(['getDefaultRWConcern' => 1], self::TYPEMAP)->toArray()[0];
-            $writeConcern = $rw['defaultWriteConcern'] ?? null;
+            // a standalone server rejects getDefaultRWConcern: the client then sets no write concern
+            $writeConcern = $admin->command(['getDefaultRWConcern' => 1], self::TYPEMAP)->toArray()[0]['defaultWriteConcern'] ?? null;
         } catch (\Throwable) {
             $writeConcern = null;
         }

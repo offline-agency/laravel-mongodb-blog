@@ -41,7 +41,29 @@ class AdminPagesTest extends TestCase
             ->assertViewHas('users_counter', 1)
             ->assertViewHas('categories_counter', 1)
             ->assertViewHas('articles_counter', 1)
-            ->assertSee('synchronous');
+            ->assertSee('Synchronous');
+    }
+
+    public function test_dashboard_counts_the_newsroom_and_shows_the_sync_queue(): void
+    {
+        $user = $this->seedUser();
+        $desk = app(\App\Services\DeskWriter::class)->create(['name' => 'Travel desk', 'description' => 'x', 'head_id' => null]);
+        app(\App\Services\AuthorWriter::class)->create(['name' => 'Ada Lovelace', 'desk_id' => (string) $desk->id, 'website' => '', 'links' => [], 'bio' => '']);
+        $category = $this->seedCategory('Travel');
+        $this->seedArticle($category);
+        config(['laravel-mongo-auto-sync.queue_connection' => 'mongodb']);
+        \Illuminate\Support\Facades\Artisan::call('mongo-sync:sync-collection', ['model' => \App\Models\Category::class]);
+
+        $this->actingAs($user)
+            ->get('/admin/dashboard')
+            ->assertOk()
+            ->assertViewHas('authors_counter', 1)
+            ->assertViewHas('desks_counter', 1)
+            ->assertViewHas('queue', fn (array $queue) => $queue['pending'] === 1)
+            ->assertSee('1 sync job waiting')
+            // the walkthrough, in order, each step linked to its screen
+            ->assertSeeInOrder([route('admin.article-create'), route('admin.article-index'), route('admin.sync'), route('admin.desk-index'), route('author-list')], false)
+            ->assertSee(route('newsroom'), false);
     }
 
     public function test_every_admin_page_renders_its_livewire_component(): void
@@ -112,7 +134,9 @@ class AdminPagesTest extends TestCase
             ->assertSee(route('admin.article-create'), false)
             ->assertSee(route('admin.category-index'), false)
             ->assertSee(route('admin.category-create'), false)
-            ->assertSee(route('admin.sync'), false);
+            ->assertSee(route('admin.sync'), false)
+            ->assertSee(route('admin.author-index'), false)
+            ->assertSee(route('admin.desk-index'), false);
     }
 
     public function test_counts_are_unchanged_by_reading_admin_pages(): void

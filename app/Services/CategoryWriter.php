@@ -9,7 +9,7 @@ use Illuminate\Support\Str;
 /**
  * Category writes through laravel-mongo-auto-sync.
  */
-final class CategoryWriter
+class CategoryWriter
 {
     /**
      * @param  array{name: string, description: string, media_path: string}  $input

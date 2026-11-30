@@ -9,6 +9,8 @@
 use App\Http\Controllers\Admin\ArticleCrudController;
 use App\Http\Controllers\Admin\CategoryCrudController;
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\DocsController;
+use App\Http\Controllers\Admin\NewsroomController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\HomeController;
 use Illuminate\Support\Facades\Route;
@@ -23,6 +25,12 @@ Route::get('/', [HomeController::class, 'blog'])->name('blog');
 Route::get('/category', [HomeController::class, 'categoryList'])->name('category-list');
 
 Route::get('/category/{slug}', [HomeController::class, 'categoryDetail'])->name('category-detail');
+
+Route::get('/newsroom', [HomeController::class, 'newsroom'])->name('newsroom');
+
+Route::get('/authors', [HomeController::class, 'authorList'])->name('author-list');
+
+Route::get('/authors/{slug}', [HomeController::class, 'authorDetail'])->name('author-detail');
 
 Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => 'auth'], function () {
 
@@ -44,6 +52,17 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => 'auth'], fu
     Route::get('/categories/{id}/edit', [CategoryCrudController::class, 'edit'])->name('category-edit');
     Route::post('/categories/{id}', [CategoryCrudController::class, 'update'])->name('category-update');
     Route::post('/categories/{id}/delete', [CategoryCrudController::class, 'destroy'])->name('category-destroy');
+
+    // Newsroom: the relationship types that articles and categories do not use
+    Route::get('/authors', [NewsroomController::class, 'authors'])->name('author-index');
+    Route::get('/authors/create', [NewsroomController::class, 'createAuthor'])->name('author-create');
+    Route::get('/authors/{id}/edit', [NewsroomController::class, 'editAuthor'])->name('author-edit');
+    Route::get('/desks', [NewsroomController::class, 'desks'])->name('desk-index');
+    Route::get('/desks/create', [NewsroomController::class, 'createDesk'])->name('desk-create');
+    Route::get('/desks/{id}/edit', [NewsroomController::class, 'editDesk'])->name('desk-edit');
+
+    // Docs: the repository's Markdown documentation
+    Route::get('/docs/{page?}', [DocsController::class, 'show'])->name('docs');
 
     // Sync health: mongo-sync:check-config, mongo-sync:analyse [--fix], mongo-sync:sync-collection
     Route::view('/sync', 'admin.sync')->name('sync');

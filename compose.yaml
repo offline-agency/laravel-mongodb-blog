@@ -1,13 +1,38 @@
-# Local services for the demo, the test suite and the benchmark.
-# Ports are published on the loopback interface only.
+# The demo in one command:
 #
-#   docker compose up -d mongo          # the blog and the tests
-#   docker compose up -d mongo mysql    # the benchmark (MongoDB vs MySQL)
+#   docker compose up --build             # the blog on http://localhost:8000 (test@test.com / demo)
+#
+# Only the databases, to run PHP on the host:
+#
+#   docker compose up -d mongo            # the blog and the tests
+#   docker compose up -d mongo mysql      # the benchmark (MongoDB vs MySQL)
+#
+# The benchmark inside Docker:
+#
+#   docker compose --profile benchmark run --rm app php artisan blog:benchmark --profile=smoke
+#
+# Ports are published on the loopback interface only. Change them with APP_PORT, MONGO_PORT_HOST and MYSQL_PORT_HOST.
 services:
+  app:
+    build: .
+    image: laravel-mongodb-blog:local
+    ports:
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+    environment:
+      APP_URL: "http://localhost:${APP_PORT:-8000}"
+      MONGO_HOST: mongo
+      BENCH_MONGO_HOST: mongo
+      BENCH_MYSQL_HOST: mysql
+      # Livewire sends parallel requests: let artisan serve answer them
+      PHP_CLI_SERVER_WORKERS: "4"
+    depends_on:
+      mongo:
+        condition: service_healthy
+
   mongo:
     image: mongo:8.0
     ports:
-      - "127.0.0.1:27017:27017"
+      - "127.0.0.1:${MONGO_PORT_HOST:-27017}:27017"
     volumes:
       - mongo-data:/data/db
     healthcheck:
@@ -18,11 +43,12 @@ services:
 
   mysql:
     image: mysql:8.4
+    profiles: ["benchmark"]
     environment:
       MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
       MYSQL_DATABASE: blog_bench
     ports:
-      - "127.0.0.1:3306:3306"
+      - "127.0.0.1:${MYSQL_PORT_HOST:-3306}:3306"
     volumes:
       - mysql-data:/var/lib/mysql
     healthcheck:

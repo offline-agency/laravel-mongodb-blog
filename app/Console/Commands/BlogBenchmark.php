@@ -9,6 +9,7 @@ use App\Benchmark\Fixtures;
 use App\Benchmark\MongoCommandCounter;
 use App\Benchmark\Report;
 use App\Benchmark\Runner;
+use App\Benchmark\RunEnvironment;
 use App\Benchmark\Targets;
 use App\Services\ArticleWriter;
 use App\Support\BlogImages;
@@ -148,10 +149,6 @@ class BlogBenchmark extends Command
         }
 
         $git = fn (string $args) => trim((string) @shell_exec('git -C '.escapeshellarg(base_path()).' '.$args.' 2>/dev/null'));
-        $commit = $git('rev-parse HEAD') ?: 'unknown';
-        if ($commit !== 'unknown' && $git('status --porcelain --untracked-files=no') !== '') {
-            $commit .= ' (with uncommitted changes)';
-        }
 
         return [
             'php' => PHP_VERSION,
@@ -159,32 +156,12 @@ class BlogBenchmark extends Command
             'opcache' => function_exists('opcache_get_status') && (opcache_get_status(false)['opcache_enabled'] ?? false),
             'xdebug' => extension_loaded('xdebug') ? ini_get('xdebug.mode') : 'not loaded',
             'packages' => $packages,
-            'blog_commit' => $commit,
-            'hardware' => $this->hardware(),
+            'blog_commit' => RunEnvironment::commit($git),
+            'hardware' => RunEnvironment::hardware(
+                PHP_OS_FAMILY,
+                fn (string $command) => trim((string) @shell_exec($command.' 2>/dev/null')),
+                fn (string $path) => (string) @file_get_contents($path),
+            ),
         ];
-    }
-
-    /**
-     * @return array{os: string, cpu: string, cores: int, memory_gb: float}
-     */
-    private function hardware(): array
-    {
-        $read = fn (string $command) => trim((string) @shell_exec($command.' 2>/dev/null'));
-
-        if (PHP_OS_FAMILY === 'Darwin') {
-            $cpu = $read('sysctl -n machdep.cpu.brand_string');
-            $cores = (int) $read('sysctl -n hw.ncpu');
-            $memory = (int) $read('sysctl -n hw.memsize');
-            $os = 'macOS '.$read('sw_vers -productVersion').' '.php_uname('m');
-        } else {
-            preg_match('/^model name\s*:\s*(.+)$/m', (string) @file_get_contents('/proc/cpuinfo'), $match);
-            $cpu = $match[1] ?? php_uname('m');
-            $cores = (int) $read('nproc');
-            preg_match('/^MemTotal:\s+(\d+) kB/m', (string) @file_get_contents('/proc/meminfo'), $mem);
-            $memory = (int) ($mem[1] ?? 0) * 1024;
-            $os = php_uname('s').' '.php_uname('r').' '.php_uname('m');
-        }
-
-        return ['os' => $os, 'cpu' => $cpu ?: 'unknown', 'cores' => $cores, 'memory_gb' => round($memory / 1024 ** 3, 1)];
     }
 }

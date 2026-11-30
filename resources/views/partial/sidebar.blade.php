@@ -20,9 +20,19 @@
         <li class="nav-item">
             <a class="nav-link" href="{{ route('admin.category-create') }}"><i class="fas fa-fw fa-plus me-2"></i> New category</a>
         </li>
+        <li class="sidebar-heading mt-3 mb-1 px-3">Newsroom</li>
+        <li class="nav-item">
+            <a class="{{ $link('admin.author-*') }}" href="{{ route('admin.author-index') }}"><i class="fas fa-fw fa-user-pen me-2"></i> Authors</a>
+        </li>
+        <li class="nav-item">
+            <a class="{{ $link('admin.desk-*') }}" href="{{ route('admin.desk-index') }}"><i class="fas fa-fw fa-people-group me-2"></i> Desks</a>
+        </li>
         <li class="sidebar-heading mt-3 mb-1 px-3">AutoSync</li>
         <li class="nav-item">
             <a class="{{ $link('admin.sync') }}" href="{{ route('admin.sync') }}"><i class="fas fa-fw fa-stethoscope me-2"></i> Sync health</a>
+        </li>
+        <li class="nav-item">
+            <a class="{{ $link('admin.docs') }}" href="{{ route('admin.docs') }}"><i class="fas fa-fw fa-book me-2"></i> Docs</a>
         </li>
     </ul>
 </aside>

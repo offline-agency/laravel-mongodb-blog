@@ -12,6 +12,19 @@ class FixturesTest extends TestCase
         return new Fixtures($seed, 300, $categories, $links, 5, 40, ['a.jpg', 'b.jpg', 'c.jpg']);
     }
 
+    public function test_impossible_profiles_are_rejected(): void
+    {
+        try {
+            new Fixtures(42, 300, 2, 3, 5, 40, ['a.jpg']);
+            $this->fail('more links than categories');
+        } catch (\InvalidArgumentException $exception) {
+            $this->assertSame('An article cannot link more categories than exist.', $exception->getMessage());
+        }
+
+        $this->expectExceptionMessage('Not enough articles for disjoint rename, reassign and delete targets.');
+        new Fixtures(42, 10, 6, 2, 1, 5, ['a.jpg']);
+    }
+
     public function test_the_same_seed_gives_the_same_data_and_workload(): void
     {
         $this->assertEquals($this->fixtures(), $this->fixtures());
