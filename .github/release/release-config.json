@@ -1,7 +1,7 @@
 {
   "base_branch": "main",
   "ci_workflow": "Laravel",
-  "required_jobs": ["Tests (PHP 8.6)", "Benchmark smoke"],
+  "required_jobs": ["Tests (PHP 8.4)", "Tests (PHP 8.5)", "Tests (PHP 8.6)", "Benchmark smoke"],
   "activation_pr": 7,
   "first_version": "1.0.0",
   "labels": {

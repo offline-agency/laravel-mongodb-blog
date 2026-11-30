@@ -2,7 +2,7 @@
 
 [![Laravel](https://github.com/offline-agency/laravel-mongodb-blog/actions/workflows/laravel.yml/badge.svg)](https://github.com/offline-agency/laravel-mongodb-blog/actions/workflows/laravel.yml)
 [![Release](https://img.shields.io/github/v/release/offline-agency/laravel-mongodb-blog?sort=semver)](https://github.com/offline-agency/laravel-mongodb-blog/releases)
-![PHP](https://img.shields.io/badge/PHP-8.6-777bb4)
+![PHP](https://img.shields.io/badge/PHP-8.4%20%7C%208.5%20%7C%208.6-777bb4)
 ![Laravel](https://img.shields.io/badge/Laravel-13-ff2d20)
 ![MongoDB](https://img.shields.io/badge/MongoDB-8.0-47a248)
 [![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)](#testing)
@@ -22,6 +22,9 @@ Clone it, run it, inspect the stored documents from the admin, and benchmark the
 - [AutoSync 4.0 features in the demo](#autosync-40-features-in-the-demo)
 - [Benchmark](#benchmark)
 - [Testing](#testing)
+- [How do I...?](#how-do-i)
+- [Troubleshooting](#troubleshooting)
+- [Documentation](#documentation)
 - [Releases](#releases)
 - [Screenshots](#screenshots)
 
@@ -29,7 +32,7 @@ Clone it, run it, inspect the stored documents from the admin, and benchmark the
 
 | Requirement | Version |
 |---|---|
-| PHP | 8.6 with `ext-mongodb` (`pdo_mysql` for the benchmark only) |
+| PHP | 8.4, 8.5 or 8.6 with `ext-mongodb` (`pdo_mysql` for the benchmark only) |
 | [Laravel](https://laravel.com) | 13 |
 | MongoDB | 8.0 (standalone is enough) |
 | Node.js | 20 or later, to build the front end (Vite, Bootstrap 5.3, Livewire 4) |
@@ -266,7 +269,7 @@ composer test                      # PHPUnit against a real MongoDB (MySQL for t
 node --test .github/release/release.test.mjs       # release automation, against a mocked GitHub API
 ```
 
-**Coverage: 100% of the lines under `app/`**, measured with pcov in CI. The *Tests (PHP 8.6)* job fails below 100%, and it is a required check on `main`, so the coverage badge cannot go stale. Locally, with pcov or Xdebug installed: `vendor/bin/phpunit --coverage-text`.
+**Coverage: 100% of the lines under `app/`**, measured with pcov in CI. Every *Tests (PHP …)* job (8.4, 8.5, 8.6) fails below 100%, and they are required checks on `main`, so the coverage badge cannot go stale. Locally, with pcov or Xdebug installed: `vendor/bin/phpunit --coverage-text`.
 
 A few rules hold that number honestly:
 - Nothing is excluded from the measurement.
@@ -292,18 +295,58 @@ Each test asserts the state stored in MongoDB after a fresh read:
 
 API tokens are stored hashed (`'hash' => true` in `config/auth.php`). Send the plain token as `Authorization: Bearer <token>`.
 
+## How do I...?
+
+**...show a multilingual field in a Blade view?** Fields flagged `is-ml` are stored as one value per language. `@ml` prints the value for the current locale:
+
+```blade
+<h2>@ml($article['title'])</h2>
+<a href="{{ route('article-detail', [getTranslatedContent($article['slug'])]) }}">Read</a>
+```
+
+**...find a document by a translated slug?** Use dot notation with the current locale:
+
+```php
+Article::where('slug.'.cl(), $slug)->first();   // slug.en on an English site
+```
+
+**...change one field without sending the whole form?** Send a partial request. The copies in the categories are still updated ([`ArticleWriter::rename()`](app/Services/ArticleWriter.php)):
+
+```php
+$article->updateWithSync(new Request, ['title' => 'Hello MongoDB', 'slug' => 'hello-mongodb-1'], ['request_type' => 'partial']);
+```
+
+**...remove every document of a model, and its copies?** This deletes data: it runs `destroyWithSync()` on every row.
+
+```bash
+php artisan drop:collection category    # the name of a model in app/Models
+```
+
+## Troubleshooting
+
+- **`Class "MongoDB\Driver\Manager" not found`**: the `mongodb` extension is not loaded for the PHP binary you are using. Check with `php -m | grep mongodb`.
+- **Connection refused or timeouts**: start MongoDB (`docker compose up -d mongo`), check `MONGO_HOST` and `MONGO_PORT` in `.env`, then run `php artisan config:clear`.
+- **`InvalidRequestException` when saving a model**: in AutoSync 4.0 a full request must name every relation of the model. Send every relation, as `ArticleWriter::create()` and `update()` do, or send only the fields you change with `['request_type' => 'partial']`.
+- **A category shows a stale or missing copy of an article**: open **Sync health** in the admin and run **Analyse references**, then **Repair missing back references** (`php artisan mongo-sync:analyse --fix`).
+
+## Documentation
+
+- [How it works](docs/how-it-works.md): the models, the `$items` flags, `$mongoRelation`, the sync calls and their options
+- [Benchmark method](docs/benchmarks/README.md)
+- [`llms.txt`](llms.txt): a summary of the project for AI assistants
+
 ## Releases
 
 Every pull request merged into `main` becomes a release once CI has passed on its merge commit (`.github/workflows/release.yml`):
 
 - The first release is **v1.0.0**, for the activation pull request named in `.github/release/release-config.json` (#7).
 - After that, the label picks the bump: `release:major`, `release:minor` or `release:patch`. No label means a patch. Two release labels on one pull request fail the `Release label` check and the release.
-- The required checks are the `Tests (PHP 8.6)` and `Benchmark smoke` jobs. The merge commit must be reachable from `main`.
+- The required checks are the `Tests (PHP 8.4)`, `Tests (PHP 8.5)`, `Tests (PHP 8.6)` and `Benchmark smoke` jobs. The merge commit must be reachable from `main`.
 - The tag is an annotated `vX.Y.Z` on the merge commit. Both the tag and the GitHub release carry a `release-metadata` line, so re-runs change nothing.
 - A run releases every pending pull request in merge order: one that was missed is released before the one that triggered the run. A tag without its release gets the release. A release tag pointing at another commit stops the run.
 - Runs are serialized. A manual run (**Actions → Release → Run workflow**) is a dry run unless `dry_run` is unchecked, and a dry run sends no write requests.
 
-The workflow listens to `main`, and this repository still uses `master`. Before the first release, the owner renames the branch (**Settings → Branches → rename `master` to `main`**). GitHub retargets open pull requests and redirects the old name. Then mark `Tests (PHP 8.6)`, `Benchmark smoke` and `Release label` as required checks for `main`, and create the three `release:*` labels.
+The workflow listens to `main`. In **Settings → Branches**, mark `Tests (PHP 8.4)`, `Tests (PHP 8.5)`, `Tests (PHP 8.6)`, `Benchmark smoke` and `Release label` as required checks for `main`, so a pull request with a red job cannot be merged and block the releases queued behind it. The three `release:*` labels must exist in the repository.
 
 ## Screenshots
 
@@ -353,7 +396,7 @@ Please see [Contributing](CONTRIBUTING.md) for details.
 
 ## Security
 
-If you discover any security-related issues, please email support@offlineagency.com instead of using the issue tracker.
+If you discover a security issue, please follow [SECURITY.md](SECURITY.md) instead of using the issue tracker.
 
 ## Credits
 

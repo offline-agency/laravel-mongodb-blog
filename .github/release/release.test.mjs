@@ -9,6 +9,8 @@ const config = JSON.parse(readFileSync(new URL('./release-config.json', import.m
 const green = [
     { id: 1, name: 'Tests (PHP 8.6)', status: 'completed', conclusion: 'success' },
     { id: 2, name: 'Benchmark smoke', status: 'completed', conclusion: 'success' },
+    { id: 3, name: 'Tests (PHP 8.4)', status: 'completed', conclusion: 'success' },
+    { id: 4, name: 'Tests (PHP 8.5)', status: 'completed', conclusion: 'success' },
 ];
 const merged = (number, sha, at, extra = {}) => ({
     number, state: 'closed', merged_at: `2026-12-0${at}T10:00:00Z`, merge_commit_sha: sha, base: { ref: 'main' }, ...extra,
@@ -116,7 +118,7 @@ test('required CI jobs must all have succeeded on the merge commit', async () =>
     }
 
     // a successful re-run after a failure counts
-    const { api, log } = setup({ pulls: [merged(7, 'sha7', 1)], checks: { sha7: [{ ...green[0], conclusion: 'failure' }, { ...green[0], id: 9 }, green[1]] }, onMain: ['sha7'] });
+    const { api, log } = setup({ pulls: [merged(7, 'sha7', 1)], checks: { sha7: [{ ...green[0], conclusion: 'failure' }, { ...green[0], id: 9 }, ...green.slice(1)] }, onMain: ['sha7'] });
     const result = await run({ api, eventName: 'pull_request_target', event: closedEvent(7), config, log });
     assert.deepEqual(result.released.map((r) => r.version), ['v1.0.0']);
 });
@@ -219,7 +221,7 @@ test('missed pull requests are released first, in merge order', async () => {
 test('a pull request waits behind an earlier one whose CI has not passed', async () => {
     const { github, api, log } = setup({
         pulls: [merged(7, 'sha7', 1), merged(8, 'sha8', 2)],
-        checks: { sha7: [green[0]], sha8: green },
+        checks: { sha7: green.filter((job) => job.name !== 'Benchmark smoke'), sha8: green },
         onMain: ['sha7', 'sha8'],
     });
 

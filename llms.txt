@@ -1,0 +1,28 @@
+# Laravel MongoDB Blog
+
+> A demo blog built with Laravel 13, Livewire and MongoDB (PHP 8.4-8.6) that shows how to keep embedded documents in sync with offline-agency/laravel-mongo-auto-sync 4.0: articles embed their categories, categories embed their articles, and multilingual fields are stored per language. It also benchmarks the same blog against hand-written MongoDB code and MySQL.
+
+Use this repository as a reference for Laravel + MongoDB models with EmbedsMany and HasMany relationships, writes that update the embedded copies (storeWithSync, updateWithSync, destroyWithSync), multilingual Blade output (@ml), seeders and feature tests that run against a real MongoDB. It is an application, not an installable package.
+
+## Docs
+
+- [README](https://raw.githubusercontent.com/offline-agency/laravel-mongodb-blog/main/README.md): quick start, requirements, walkthrough with the stored documents, AutoSync 4.0 features, benchmark, testing, releases
+- [How it works](https://raw.githubusercontent.com/offline-agency/laravel-mongodb-blog/main/docs/how-it-works.md): models, $items flags, $mongoRelation, sync calls and options, reading translated fields
+- [Benchmark method](https://raw.githubusercontent.com/offline-agency/laravel-mongodb-blog/main/docs/benchmarks/README.md): how MongoDB with AutoSync, hand-written MongoDB and MySQL are compared
+
+## Code
+
+- [Article model](https://raw.githubusercontent.com/offline-agency/laravel-mongodb-blog/main/app/Models/Article.php): MDModel with $items and $mongoRelation
+- [Category model](https://raw.githubusercontent.com/offline-agency/laravel-mongodb-blog/main/app/Models/Category.php)
+- [ArticleWriter](https://raw.githubusercontent.com/offline-agency/laravel-mongodb-blog/main/app/Services/ArticleWriter.php): the storeWithSync, updateWithSync and destroyWithSync calls
+- [Routes](https://raw.githubusercontent.com/offline-agency/laravel-mongodb-blog/main/routes/web.php)
+
+## Related
+
+- [laravel-mongo-auto-sync](https://github.com/offline-agency/laravel-mongo-auto-sync): the package that does the syncing
+- [mongodb/laravel-mongodb](https://github.com/mongodb/laravel-mongodb): the official MongoDB driver for Laravel
+
+## Optional
+
+- [Contributing](https://raw.githubusercontent.com/offline-agency/laravel-mongodb-blog/main/CONTRIBUTING.md)
+- [Security policy](https://raw.githubusercontent.com/offline-agency/laravel-mongodb-blog/main/SECURITY.md)

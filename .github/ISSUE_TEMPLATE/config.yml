@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security issue
+    url: https://github.com/offline-agency/laravel-mongodb-blog/blob/main/SECURITY.md
+    about: Please report security problems privately, not in a public issue.
