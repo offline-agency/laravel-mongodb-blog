@@ -110,3 +110,7 @@ $font-family-sans-serif: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetic
         color: inherit;
     }
 }
+
+.dashboard-steps li + li {
+    margin-top: .6rem;
+}

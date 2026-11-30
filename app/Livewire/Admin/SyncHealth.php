@@ -6,10 +6,8 @@ use App\Models\Article;
 use App\Models\Author;
 use App\Models\Category;
 use App\Models\Desk;
-use Carbon\CarbonImmutable;
+use App\Support\SyncQueue;
 use Illuminate\Support\Facades\Artisan;
-use Illuminate\Support\Facades\DB;
-use OfflineAgency\MongoAutoSync\Jobs\SyncTargetJob;
 use Livewire\Component;
 use OfflineAgency\MongoAutoSync\Helpers\SyncHelper;
 use OfflineAgency\MongoAutoSync\Http\Models\MDModel;
@@ -68,7 +66,7 @@ class SyncHealth extends Component
 
         // the worker of the sync queue: re-sync and repair queue their jobs there, even in synchronous mode
         [$command, $parameters] = $action === 'work'
-            ? ['queue:work', ['connection' => self::syncQueueConnection(), '--stop-when-empty' => true, '--max-time' => 30]]
+            ? ['queue:work', ['connection' => SyncQueue::connection(), '--stop-when-empty' => true, '--max-time' => 30]]
             : self::COMMANDS[$action];
 
         $started = hrtime(true);
@@ -85,14 +83,6 @@ class SyncHealth extends Component
             $this->summary = self::parseSummary($this->output);
             $this->analysedAt = now()->format('H:i:s');
         }
-    }
-
-    /**
-     * The queue connection SyncTargetJob is dispatched to (SyncTargetJob::dispatchFor()).
-     */
-    private static function syncQueueConnection(): string
-    {
-        return (string) (config('laravel-mongo-auto-sync.queue_connection') ?: config('queue.default'));
     }
 
     /**
@@ -137,35 +127,6 @@ class SyncHealth extends Component
         return $map;
     }
 
-    /**
-     * The SyncTargetJob backlog, read from the queue collections when the sync queue is the MongoDB driver.
-     *
-     * @return array{connection: string, readable: bool, pending: int, reserved: int, failed: int, oldest: string|null}
-     */
-    private function queueStatus(): array
-    {
-        $connection = self::syncQueueConnection();
-        $status = ['connection' => $connection, 'readable' => false, 'pending' => 0, 'reserved' => 0, 'failed' => 0, 'oldest' => null];
-        if (config("queue.connections.$connection.driver") !== 'mongodb') {
-            return $status;
-        }
-
-        $database = DB::connection((string) config("queue.connections.$connection.connection", 'mongodb'))->getDatabase();
-        $isSyncJob = ['payload' => ['$regex' => preg_quote(class_basename(SyncTargetJob::class))]];
-        $jobs = $database->selectCollection((string) config("queue.connections.$connection.collection", 'jobs'));
-
-        $oldest = $jobs->findOne($isSyncJob, ['sort' => ['created_at' => 1], 'projection' => ['created_at' => 1]]);
-
-        return [
-            ...$status,
-            'readable' => true,
-            'pending' => $jobs->countDocuments($isSyncJob + ['reserved' => ['$ne' => 1]]),
-            'reserved' => $jobs->countDocuments($isSyncJob + ['reserved' => 1]),
-            'failed' => $database->selectCollection((string) config('queue.failed.table', 'failed_jobs'))->countDocuments($isSyncJob),
-            'oldest' => isset($oldest['created_at']) ? CarbonImmutable::createFromTimestamp((int) $oldest['created_at'])->diffForHumans() : null,
-        ];
-    }
-
     public function render()
     {
         return view('livewire.admin.sync-health', [
@@ -173,7 +134,7 @@ class SyncHealth extends Component
             'queueConnection' => config('laravel-mongo-auto-sync.queue_connection') ?? config('queue.default'),
             'queueName' => config('laravel-mongo-auto-sync.queue_name') ?? 'default',
             'map' => $this->relationshipMap(),
-            'queue' => $this->queueStatus(),
+            'queue' => SyncQueue::status(),
         ]);
     }
 }
