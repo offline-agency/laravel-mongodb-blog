@@ -56,6 +56,10 @@ final class InMemoryAdapter implements Adapter
     {
         foreach ($this->articles as $article) {
             if ($article['slug'] === $slug) {
+                if ($this->fault === 'missing') {
+                    return null;
+                }
+
                 return ['id' => $article['id'], 'title' => $this->fault === 'read' ? 'other' : $article['title']];
             }
         }
@@ -133,7 +137,7 @@ final class InMemoryAdapter implements Adapter
 
     public function integrity(): array
     {
-        $problems = [];
+        $problems = $this->fault === 'corrupt' ? ['a link with no document on the other side'] : [];
         foreach ($this->copies as $slug => $titles) {
             foreach (array_keys($titles) as $id) {
                 if (! in_array($slug, $this->articles[$id]['categories'] ?? [], true)) {

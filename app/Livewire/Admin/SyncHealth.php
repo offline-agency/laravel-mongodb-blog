@@ -3,15 +3,28 @@
 namespace App\Livewire\Admin;
 
 use App\Models\Article;
+use App\Models\Author;
 use App\Models\Category;
+use App\Models\Desk;
+use App\Support\SyncQueue;
 use Illuminate\Support\Facades\Artisan;
 use Livewire\Component;
+use OfflineAgency\MongoAutoSync\Helpers\SyncHelper;
+use OfflineAgency\MongoAutoSync\Http\Models\MDModel;
 
 /**
  * Runs the laravel-mongo-auto-sync 4.0 maintenance commands from the admin panel.
+ * The page analyses the links when it opens (reads only), so it starts with an answer.
  */
 class SyncHealth extends Component
 {
+    /**
+     * The models that declare relationships, in the order the map shows them.
+     *
+     * @var list<class-string<MDModel>>
+     */
+    private const MODELS = [Article::class, Category::class, Author::class, Desk::class];
+
     /**
      * The only commands this page can run, with their fixed arguments.
      */
@@ -21,6 +34,8 @@ class SyncHealth extends Component
         'fix' => ['mongo-sync:analyse', ['--fix' => true]],
         'sync-articles' => ['mongo-sync:sync-collection', ['model' => Article::class]],
         'sync-categories' => ['mongo-sync:sync-collection', ['model' => Category::class]],
+        'sync-authors' => ['mongo-sync:sync-collection', ['model' => Author::class]],
+        'sync-desks' => ['mongo-sync:sync-collection', ['model' => Desk::class]],
     ];
 
     public ?string $ran = null;
@@ -29,19 +44,87 @@ class SyncHealth extends Component
 
     public string $output = '';
 
+    public ?int $durationMs = null;
+
+    /**
+     * Counts from the last analysis (analyse or analyse --fix), null before the first one.
+     *
+     * @var array{anomalies: int, errors: int, repairs: int}|null
+     */
+    public ?array $summary = null;
+
+    public ?string $analysedAt = null;
+
+    public function mount(): void
+    {
+        $this->run('analyse');
+    }
+
     public function run(string $action): void
     {
-        abort_unless(array_key_exists($action, self::COMMANDS), 404);
+        abort_unless(array_key_exists($action, self::COMMANDS) || $action === 'work', 404);
 
-        [$command, $parameters] = self::COMMANDS[$action];
+        // the worker of the sync queue: re-sync and repair queue their jobs there, even in synchronous mode
+        [$command, $parameters] = $action === 'work'
+            ? ['queue:work', ['connection' => SyncQueue::connection(), '--stop-when-empty' => true, '--max-time' => 30]]
+            : self::COMMANDS[$action];
 
+        $started = hrtime(true);
         $this->exitCode = Artisan::call($command, $parameters);
+        $this->durationMs = (int) round((hrtime(true) - $started) / 1e6);
         $this->output = trim(Artisan::output());
         $this->ran = trim($command.' '.implode(' ', array_map(
-            fn ($key, $value) => is_bool($value) ? $key : '"'.$value.'"',
+            fn ($key, $value) => is_bool($value) ? $key : ($key === 'connection' ? $value : (str_starts_with((string) $key, '--') ? $key.'=' : '').'"'.$value.'"'),
             array_keys($parameters),
             $parameters,
         )));
+
+        if ($command === 'mongo-sync:analyse') {
+            $this->summary = self::parseSummary($this->output);
+            $this->analysedAt = now()->format('H:i:s');
+        }
+    }
+
+    /**
+     * "Analysis finished: 2 anomalies, 0 errors, 1 repair jobs dispatched." -> the three counts.
+     *
+     * @return array{anomalies: int, errors: int, repairs: int}|null
+     */
+    public static function parseSummary(string $output): ?array
+    {
+        if (preg_match('/Analysis finished: (\d+) anomal\w*, (\d+) errors?, (\d+) repair/', $output, $match) !== 1) {
+            return null;
+        }
+
+        return ['anomalies' => (int) $match[1], 'errors' => (int) $match[2], 'repairs' => (int) $match[3]];
+    }
+
+    /**
+     * Every relationship of the blog models: where the copy is kept, and whether the analyser checks it.
+     *
+     * @return list<array{model: string, documents: int, relations: list<array{method: string, type: string, kept: string, checked: bool}>}>
+     */
+    private function relationshipMap(): array
+    {
+        $map = [];
+        foreach (self::MODELS as $class) {
+            $model = new $class;
+            $relations = [];
+            foreach ($model->getMongoRelation() as $method => $relation) {
+                $type = (string) $relation['type'];
+                if (SyncHelper::hasTarget($relation)) {
+                    $kept = class_basename((string) $relation['modelTarget']).'.'.$relation['methodOnTarget'].' ('.($relation['typeOnTarget'] ?? 'EmbedsMany').')';
+                } elseif (SyncHelper::is_HM($type) || SyncHelper::is_HO($type)) {
+                    $kept = (new $relation['model'])->getTable().' collection, by '.$relation['foreignKey'];
+                } else {
+                    $kept = 'inside the '.class_basename($class).' only';
+                }
+                $relations[] = ['method' => (string) $method, 'type' => $type, 'kept' => $kept, 'checked' => SyncHelper::hasTarget($relation)];
+            }
+            $map[] = ['model' => class_basename($class), 'documents' => $class::count(), 'relations' => $relations];
+        }
+
+        return $map;
     }
 
     public function render()
@@ -50,6 +133,8 @@ class SyncHealth extends Component
             'backgroundSync' => (bool) config('laravel-mongo-auto-sync.use_background_sync'),
             'queueConnection' => config('laravel-mongo-auto-sync.queue_connection') ?? config('queue.default'),
             'queueName' => config('laravel-mongo-auto-sync.queue_name') ?? 'default',
+            'map' => $this->relationshipMap(),
+            'queue' => SyncQueue::status(),
         ]);
     }
 }

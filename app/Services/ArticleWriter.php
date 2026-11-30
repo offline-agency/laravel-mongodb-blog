@@ -19,7 +19,7 @@ use Illuminate\Validation\ValidationException;
  * fields the user never types (number, slug), resolves the selected categories on the server
  * and builds the relationship payloads from the stored categories, never from the browser.
  */
-final class ArticleWriter
+class ArticleWriter
 {
     /**
      * @param  array{title: string, excerpt: string, content: string, author: string, media_path: string, publication_date: string, category_ids: list<string>}  $input

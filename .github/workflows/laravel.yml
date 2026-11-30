@@ -37,6 +37,17 @@ jobs:
         options: >-
           --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok'"
           --health-interval 5s --health-timeout 5s --health-retries 20
+      # the benchmark integration test runs the smoke profile against MySQL too
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
+          MYSQL_DATABASE: blog_bench
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s --health-timeout 5s --health-retries 30
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,8 +56,8 @@ jobs:
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: ${{ matrix.php }}
-          extensions: mongodb
-          coverage: none
+          extensions: mongodb, pdo_mysql
+          coverage: pcov
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -61,8 +72,27 @@ jobs:
         run: npm ci && npm run build
       - name: Check the AutoSync model configuration
         run: php artisan mongo-sync:check-config
-      - name: PHPUnit
-        run: vendor/bin/phpunit
+      - name: PHPUnit with coverage
+        run: vendor/bin/phpunit --coverage-text --coverage-clover build/coverage.xml
+      - name: Require 100% line coverage
+        # every statement under app/ (phpunit.xml <source>) must run in the tests
+        run: |
+          php -r '
+            $metrics = simplexml_load_file("build/coverage.xml")->project->metrics;
+            $covered = (int) $metrics["coveredstatements"];
+            $total = (int) $metrics["statements"];
+            $line = sprintf("Line coverage: %.2f%% (%d/%d statements)", 100 * $covered / $total, $covered, $total);
+            echo $line, PHP_EOL;
+            file_put_contents(getenv("GITHUB_STEP_SUMMARY"), "### $line\n", FILE_APPEND);
+            exit($covered === $total ? 0 : 1);
+          '
+      - name: Upload the coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-php-${{ matrix.php }}
+          path: build/coverage.xml
+          if-no-files-found: ignore
       - name: Release script tests
         run: node --test .github/release/release.test.mjs
 
@@ -116,3 +146,39 @@ jobs:
         with:
           name: benchmark-smoke
           path: storage/benchmarks/smoke.*
+
+  docker:
+    name: Docker one-command install
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: docker compose up --build
+        run: docker compose up -d --build
+      - name: The blog answers, seeded, with its assets
+        run: |
+          for i in $(seq 1 90); do
+            [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/)" = 200 ] && break
+            sleep 2
+          done
+          for path in / /category /newsroom /authors /authors/ada-lovelace /login /build/manifest.json; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8000$path")
+            echo "$path $code"
+            [ "$code" = 200 ] || exit 1
+          done
+      - name: A restart keeps the data
+        run: |
+          docker compose restart app
+          for i in $(seq 1 60); do
+            docker compose logs app | grep -q 'already has data' && break
+            sleep 2
+          done
+          docker compose logs app | grep -q 'already has data'
+      - name: Logs
+        if: failure()
+        run: docker compose logs
+      - name: Clean up
+        if: always()
+        run: docker compose down -v

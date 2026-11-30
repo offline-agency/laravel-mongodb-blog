@@ -14,6 +14,12 @@ class StatsTest extends TestCase
         $this->assertSame(7.0, Stats::median([7]));
     }
 
+    public function test_no_sample_gives_nan(): void
+    {
+        $this->assertNan(Stats::median([]));
+        $this->assertNan(Stats::nearestRank([], 95));
+    }
+
     public function test_p95_uses_the_nearest_rank(): void
     {
         // n = 40: rank ceil(0.95 * 40) = 38
