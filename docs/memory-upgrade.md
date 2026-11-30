@@ -1,5 +1,19 @@
 # Memoria upgrade PHP
 
+## Ultima esecuzione: 2026-11-30, PHP 8.4 e 8.5 riaggiunti (branch `chore/php-8.4-8.5-support`)
+- Modalità: **LEGACY**, PHP supportati 8.4, 8.5, 8.6 (di nuovo; la PR #7 li aveva ridotti a `^8.6` su richiesta).
+- Base: `origin/chore/php-8.6-upgrade` (1431d5c), identico a `main` dopo il merge della PR #7. Il branch locale è stato portato in fast-forward sul remoto prima di iniziare.
+- Modifiche: `php` `^8.6` → `^8.4`; matrice CI 8.4/8.5/8.6 (il job si chiama `Tests (PHP <versione>)`); `required_jobs` della release con i tre job di test più `Benchmark smoke`, test degli script di release aggiornati (20/20); badge e tabella requisiti del README.
+- Lock: `composer update --lock` con php84 (cambiano solo content-hash e platform). Tutti i pacchetti bloccati si installano su 8.4 (installazione pulita con php84, nessun `--ignore-platform-reqs`). Non è stata fatta una risoluzione completa da zero su 8.4: le versioni restano quelle risolte su 8.6.
+- Codice: nessuna sintassi o funzione 8.5/8.6 in `app/`, `tests/`, `routes/`, `database/`, `config/`, `bootstrap/` (cercati `|>`, `array_first`, `array_last`, `#[NoDiscard]`, clone con argomenti).
+- Test: 98 test, 1472 asserzioni, OK su PHP 8.4, 8.5 e 8.6 con MongoDB 8.0 (Docker, porta 27018 in locale). `E_ALL` attivo.
+- Deprecazioni vendor: tutte le versioni, `Illuminate\Http\Response` imposta `headers` direttamente (symfony/http-foundation 8.1, 57 volte); solo 8.6, `is_integer()` in `mongodb/mongodb` (`Find.php:182`, `CountDocuments.php:89,123`, `FindOneAndUpdate.php:121`). Nessuna dal codice del repository.
+- Il job `Benchmark smoke` resta solo su PHP 8.6 (richiede anche MySQL).
+- Non verificato: la CI su 8.4/8.5 (solo locale), `--prefer-lowest` (la CI non lo usava).
+- Aperto: branch non ancora pubblicato; nessuna PR.
+
+---
+
 ## Ultima esecuzione: 2026-11-29, PR #7 (PHP 8.6, AutoSync 4.0 develop, Livewire 4)
 - **Vincolo PHP: `^8.6`** (su richiesta: "upgrade a php 8.6"). CI e `composer.lock` solo su 8.6. Scelta reversibile: per tornare a 8.4-8.6 riportare `"php": "^8.4"`, rigenerare il lock con php84 e rimettere la matrice in `.github/workflows/laravel.yml`.
 - **laravel-mongo-auto-sync: `dev-develop as 4.0.0`** dal repository `vcs` (PR [#40](https://github.com/offline-agency/laravel-mongo-auto-sync/pull/40), head 2f7ce7a). Non più il branch `chore/php-8.6-upgrade` della PR #101, che resta aperta.
