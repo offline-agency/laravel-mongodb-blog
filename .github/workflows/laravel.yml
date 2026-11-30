@@ -41,7 +41,7 @@ jobs:
         with:
           php-version: '8.6'
           extensions: mongodb
-          coverage: none
+          coverage: pcov
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -56,8 +56,15 @@ jobs:
         run: npm ci && npm run build
       - name: Check the AutoSync model configuration
         run: php artisan mongo-sync:check-config
-      - name: PHPUnit
-        run: vendor/bin/phpunit
+      - name: PHPUnit with coverage
+        run: vendor/bin/phpunit --coverage-text --coverage-clover build/coverage.xml
+      - name: Upload the coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e0350ad1c5b2b7ab6ee8b5d5ded4ba02ca2 # v7.0.2
+        with:
+          name: coverage
+          path: build/coverage.xml
+          if-no-files-found: ignore
       - name: Release script tests
         run: node --test .github/release/release.test.mjs
 
