@@ -14,7 +14,7 @@ use Illuminate\Support\Str;
  *
  * @phpstan-type DeskInput array{name: string, description: string, head_id: string|null}
  */
-final class DeskWriter
+class DeskWriter
 {
     /**
      * @param  DeskInput  $input

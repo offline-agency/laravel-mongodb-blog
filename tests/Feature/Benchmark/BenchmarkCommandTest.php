@@ -36,4 +36,31 @@ class BenchmarkCommandTest extends TestCase
         $this->artisan('blog:benchmark', ['--profile' => 'huge'])->assertExitCode(2);
         $this->artisan('blog:benchmark', ['--seed' => '-1'])->assertExitCode(2);
     }
+
+    /**
+     * The whole smoke profile against MongoDB and MySQL, as the "Benchmark smoke" CI job runs it:
+     * every adapter, every operation, the equivalence and integrity checks and both reports.
+     */
+    public function test_the_smoke_profile_runs_every_implementation_and_writes_both_reports(): void
+    {
+        $output = sys_get_temp_dir().'/blog-benchmark-'.bin2hex(random_bytes(4)).'/smoke.json';
+
+        $this->artisan('blog:benchmark', ['--profile' => 'smoke', '--seed' => '42', '--output' => $output])
+            ->expectsOutputToContain('passed')
+            ->assertExitCode(0);
+
+        $report = json_decode((string) file_get_contents($output), true);
+        $this->assertSame('passed', $report['status']);
+        $this->assertSame(['mongodb_autosync', 'mongodb_manual', 'mysql'], array_keys($report['adapters']));
+        foreach ($report['scales'] as $scale) {
+            $this->assertCount(6, $scale['operations']);
+            foreach ($scale['operations'] as $byAdapter) {
+                foreach ($byAdapter as $result) {
+                    $this->assertGreaterThan(0, $result['samples']);
+                    $this->assertGreaterThan(0, $result['p50_ms']);
+                }
+            }
+        }
+        $this->assertStringContainsString('| Operation |', (string) file_get_contents(preg_replace('/\.json$/', '.md', $output)));
+    }
 }

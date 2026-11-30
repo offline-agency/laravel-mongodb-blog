@@ -1,5 +1,6 @@
 <form wire:submit="save" class="card border-0 shadow-sm" style="max-width: 48rem">
     <div class="card-body">
+        @error('sync') <div class="alert alert-danger">{{ $message }}</div> @enderror
         <div class="mb-3">
             <label for="name" class="form-label">Name</label>
             <input id="name" type="text" wire:model="name" class="form-control @error('name') is-invalid @enderror">

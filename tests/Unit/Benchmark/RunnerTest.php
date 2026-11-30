@@ -40,6 +40,32 @@ class RunnerTest extends TestCase
         ];
     }
 
+    public function test_a_read_that_returns_nothing_fails_the_run(): void
+    {
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('read_article_detail #0 returned nothing');
+
+        (new Runner([new InMemoryAdapter('a', 'missing'), new InMemoryAdapter('b', 'missing')]))->run($this->fixtures());
+    }
+
+    public function test_broken_integrity_fails_the_run(): void
+    {
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('b is inconsistent (1 problems)');
+
+        (new Runner([new InMemoryAdapter('a'), new InMemoryAdapter('b', 'corrupt')]))->run($this->fixtures());
+    }
+
+    public function test_progress_is_reported_line_by_line(): void
+    {
+        $lines = [];
+        (new Runner([new InMemoryAdapter('a')], function (string $line) use (&$lines) {
+            $lines[] = $line;
+        }))->run($this->fixtures());
+
+        $this->assertContains('  checking every article on every adapter', $lines);
+    }
+
     #[DataProvider('faults')]
     public function test_a_disagreeing_implementation_fails_the_run(string $fault, string $message): void
     {

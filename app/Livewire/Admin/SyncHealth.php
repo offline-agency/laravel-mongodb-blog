@@ -90,7 +90,7 @@ class SyncHealth extends Component
      *
      * @return array{anomalies: int, errors: int, repairs: int}|null
      */
-    private static function parseSummary(string $output): ?array
+    public static function parseSummary(string $output): ?array
     {
         if (preg_match('/Analysis finished: (\d+) anomal\w*, (\d+) errors?, (\d+) repair/', $output, $match) !== 1) {
             return null;

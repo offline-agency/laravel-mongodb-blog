@@ -16,7 +16,7 @@ use Illuminate\Support\Str;
  *
  * @phpstan-type AuthorInput array{name: string, desk_id: string|null, website: string, links: list<array{label: string, url: string}>, bio: string}
  */
-final class AuthorWriter
+class AuthorWriter
 {
     /**
      * @param  AuthorInput  $input

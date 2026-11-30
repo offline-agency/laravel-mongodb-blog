@@ -69,27 +69,21 @@ class DropCollection extends Command {
         return $class !== '' && is_subclass_of($class, Model::class) ? new $class : null;
     }
 
+    /**
+     * The model class named $collection_name (case-insensitive) in app/Models, or App\User for "user".
+     */
     private function searchOnModels(string $path, string $collection_name): string
     {
-        $out = "";
+        if (strtolower($collection_name) === 'user') {
+            return \App\User::class;
+        }
 
-        $results = scandir($path);
-        foreach ($results as $result) {
-            if ($result === '.' or $result === '..') {
-                continue;
-            }
-            $filename = $path . '/' . $result;
-            if (is_dir($filename)) {
-                $out = $this->searchOnModels($filename, $collection_name) ?: $out;
-            } else if (strtolower(substr($result, 0, -4)) == strtolower($collection_name)) {
-                return 'App\Models\\' . substr($result, 0, -4);
+        foreach (glob($path.'/*.php') ?: [] as $file) {
+            if (strtolower(basename($file, '.php')) === strtolower($collection_name)) {
+                return 'App\\Models\\'.basename($file, '.php');
             }
         }
 
-        if (strtolower($collection_name) == "user") {
-            $out = 'App\User';
-        }
-
-        return $out;
+        return '';
     }
 }

@@ -37,4 +37,13 @@ class DropCollectionCommandTest extends TestCase
 
         $this->assertSame(1, Category::count());
     }
+
+    public function test_user_resolves_to_the_user_model(): void
+    {
+        $this->seedUser();
+
+        $this->artisan('drop:collection', ['collection_name' => 'User'])->assertSuccessful();
+
+        $this->assertSame(0, \App\User::count());
+    }
 }
