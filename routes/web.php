@@ -34,7 +34,8 @@ Route::get('/authors/{slug}', [HomeController::class, 'authorDetail'])->name('au
 
 Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => 'auth'], function () {
 
-    // Dashboard
+    // Dashboard (/admin lands here)
+    Route::redirect('/', '/admin/dashboard');
     Route::get('/dashboard', [DashboardController::class, 'dashboard'])->name('dashboard');
 
     // Articles
