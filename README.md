@@ -179,7 +179,7 @@ Keeping `Desk.head` one-to-one is also up to the application. `App\Support\Embed
 | Partial requests (`request_type => partial`) still update the target copies | Rename button in **Articles**; `ArticleWriter::rename()` |
 | Atomic target writes (`$pull` / `$push` / `$set` on the targets) | every write; see the command counts in the benchmark |
 | `sync_targets => false`, then repair | "Save without syncing the categories" in the article form, then **Sync health → Analyse / Repair** (`mongo-sync:analyse [--fix]`) |
-| Background sync (`SyncTargetJob`, ids only, idempotent) | set `MONGO_AUTO_SYNC_BACKGROUND_SYNC=true` and run `php artisan queue:work`; **Sync health** shows the mode |
+| Background sync (`SyncTargetJob`, ids only, idempotent) | set `MONGO_AUTO_SYNC_BACKGROUND_SYNC=true` and run `php artisan queue:work mongodb`. **Sync health** shows the jobs waiting, running and failed in the MongoDB `jobs` collection, refreshes every 2 seconds while there are jobs, and can run the worker until the queue is empty. Note: `mongo-sync:sync-collection` and `analyse --fix` always queue their jobs on the sync queue, even when target sync is synchronous. |
 | `HasMany` referenced relation with `onParentDelete` | reader comments on the article page (Livewire), deleted with the article |
 | Unsafe `ref_id` values rejected | `AutoSyncFeaturesTest::test_an_unsafe_ref_id_is_rejected_before_writing` |
 | `destroyWithSync(false)` keeps the target copies | `AutoSyncFeaturesTest` |

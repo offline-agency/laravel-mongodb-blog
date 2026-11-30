@@ -43,3 +43,70 @@ $font-family-sans-serif: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetic
 .admin-content {
     min-width: 0;
 }
+
+// Sync health
+.sync-status {
+    border-left: .375rem solid var(--sync-tone) !important;
+
+    @each $tone in success, warning, danger {
+        &.sync-status-#{$tone} {
+            --sync-tone: var(--bs-#{$tone});
+            --sync-tone-bg: var(--bs-#{$tone}-bg-subtle);
+            --sync-tone-text: var(--bs-#{$tone}-text-emphasis);
+        }
+    }
+
+    .sync-status-icon {
+        display: grid;
+        place-items: center;
+        width: 3.5rem;
+        height: 3.5rem;
+        border-radius: 50%;
+        font-size: 1.5rem;
+        color: var(--sync-tone-text);
+        background: var(--sync-tone-bg);
+    }
+}
+
+.sync-map {
+    .sync-map-model th {
+        padding-top: .9rem;
+        border-bottom-color: var(--bs-border-color);
+    }
+
+    tbody:first-of-type .sync-map-model th {
+        padding-top: .4rem;
+    }
+}
+
+.sync-count {
+    font-size: 1.75rem;
+    font-weight: 600;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+}
+
+.console {
+    background: #1e2433;
+    color: #d6deeb;
+
+    .card-header {
+        background: rgba($white, .04);
+    }
+
+    .console-command {
+        color: #9fd3ff;
+    }
+
+    .console-meta {
+        color: rgba($white, .6);
+    }
+
+    .console-output {
+        max-height: 24rem;
+        overflow: auto;
+        font-size: .8rem;
+        white-space: pre-wrap;
+        color: inherit;
+    }
+}
