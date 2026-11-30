@@ -19,6 +19,9 @@ Clone it, run it, inspect the stored documents from the admin, and benchmark the
 - [AutoSync 4.0 features in the demo](#autosync-40-features-in-the-demo)
 - [Benchmark](#benchmark)
 - [Testing](#testing)
+- [How do I...?](#how-do-i)
+- [Troubleshooting](#troubleshooting)
+- [Documentation](#documentation)
 - [Releases](#releases)
 - [Screenshots](#screenshots)
 
@@ -226,6 +229,46 @@ Each test asserts the state stored in MongoDB after a fresh read:
 
 API tokens are stored hashed (`'hash' => true` in `config/auth.php`). Send the plain token as `Authorization: Bearer <token>`.
 
+## How do I...?
+
+**...show a multilingual field in a Blade view?** Fields flagged `is-ml` are stored as one value per language. `@ml` prints the value for the current locale:
+
+```blade
+<h2>@ml($article['title'])</h2>
+<a href="{{ route('article-detail', [getTranslatedContent($article['slug'])]) }}">Read</a>
+```
+
+**...find a document by a translated slug?** Use dot notation with the current locale:
+
+```php
+Article::where('slug.'.cl(), $slug)->first();   // slug.en on an English site
+```
+
+**...change one field without sending the whole form?** Send a partial request. The copies in the categories are still updated ([`ArticleWriter::rename()`](app/Services/ArticleWriter.php)):
+
+```php
+$article->updateWithSync(new Request, ['title' => 'Hello MongoDB', 'slug' => 'hello-mongodb-1'], ['request_type' => 'partial']);
+```
+
+**...remove every document of a model, and its copies?** This deletes data: it runs `destroyWithSync()` on every row.
+
+```bash
+php artisan drop:collection category    # the name of a model in app/Models
+```
+
+## Troubleshooting
+
+- **`Class "MongoDB\Driver\Manager" not found`**: the `mongodb` extension is not loaded for the PHP binary you are using. Check with `php -m | grep mongodb`.
+- **Connection refused or timeouts**: start MongoDB (`docker compose up -d mongo`), check `MONGO_HOST` and `MONGO_PORT` in `.env`, then run `php artisan config:clear`.
+- **`InvalidRequestException` when saving a model**: in AutoSync 4.0 a full request must name every relation of the model. Send every relation, as `ArticleWriter::create()` and `update()` do, or send only the fields you change with `['request_type' => 'partial']`.
+- **A category shows a stale or missing copy of an article**: open **Sync health** in the admin and run **Analyse references**, then **Repair missing back references** (`php artisan mongo-sync:analyse --fix`).
+
+## Documentation
+
+- [How it works](docs/how-it-works.md): the models, the `$items` flags, `$mongoRelation`, the sync calls and their options
+- [Benchmark method](docs/benchmarks/README.md)
+- [`llms.txt`](llms.txt): a summary of the project for AI assistants
+
 ## Releases
 
 Every pull request merged into `main` becomes a release once CI has passed on its merge commit (`.github/workflows/release.yml`):
@@ -287,7 +330,7 @@ Please see [Contributing](CONTRIBUTING.md) for details.
 
 ## Security
 
-If you discover any security-related issues, please email support@offlineagency.com instead of using the issue tracker.
+If you discover a security issue, please follow [SECURITY.md](SECURITY.md) instead of using the issue tracker.
 
 ## Credits
 
