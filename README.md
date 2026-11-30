@@ -145,7 +145,7 @@ The category page (`/category/{slug}`) queries the articles collection on `categ
 
 ## Every relationship type
 
-laravel-mongo-auto-sync supports four relationship types: `EmbedsOne`, `EmbedsMany`, `HasOne` and `HasMany`. An embedded relationship can have a target collection that keeps a copy back (`EmbedsMany` or `EmbedsOne` on the target), or no target at all. Articles and categories use two of these combinations. The **Newsroom** (desks and authors, `/newsroom` and **Admin → Authors / Desks**) uses the rest:
+laravel-mongo-auto-sync supports four relationship types: `EmbedsOne`, `EmbedsMany`, `HasOne` and `HasMany`. An embedded relationship can have a target collection that keeps a copy back (`EmbedsMany` or `EmbedsOne` on the target), or no target at all. Articles and categories use two of these combinations. The **Newsroom** (desks and authors: `/newsroom`, `/authors`, `/authors/{slug}` and **Admin → Authors / Desks**) uses the rest:
 
 | Relationship | Target | Declared in | Example |
 |---|---|---|---|
@@ -157,6 +157,8 @@ laravel-mongo-auto-sync supports four relationship types: `EmbedsOne`, `EmbedsMa
 | `EmbedsMany` | none | `Author.links` | a list of value objects stored inside the document |
 | `HasOne` | none (referenced) | `Author.profile` → `author_profiles` | a separate document, updated in place by its `id` |
 | `HasMany` | none (referenced) | `Article.comments` → `comments` | reader comments, deleted with the article (`onParentDelete: delete`) |
+
+The public author page shows all of them with two queries: the author document (desk, headed desk, website and links are embedded) and its profile. `/newsroom` and `/authors` need one query each.
 
 All writes go through `AuthorWriter` and `DeskWriter`. The edit pages have a **Stored documents** panel that reads both sides from MongoDB. `tests/Feature/NewsroomSyncTest.php` checks every relationship on both sides after a fresh read, and it ends with `mongo-sync:analyse` finding no anomaly.
 
@@ -245,7 +247,7 @@ Each test asserts the state stored in MongoDB after a fresh read:
 | File | What it covers |
 |---|---|
 | `SyncLifecycleTest` | create, rename, move and delete, checked on both sides of the link |
-| `NewsroomSyncTest`, `NewsroomAdminTest` | the other relationship types (desks and authors), their admin screens and `/newsroom` |
+| `NewsroomSyncTest`, `NewsroomAdminTest`, `AuthorPagesTest` | the other relationship types (desks and authors), their admin screens, `/newsroom` and the author pages |
 | `ArticleCrudTest`, `CategoryCrudTest` | HTTP CRUD: validation, forged fields, 404s |
 | `LivewireAdminTest` | the walkthrough, driven through the admin components |
 | `AutoSyncFeaturesTest` | the 4.0 features listed above |

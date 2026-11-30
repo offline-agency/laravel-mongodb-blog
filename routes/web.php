@@ -27,6 +27,10 @@ Route::get('/category/{slug}', [HomeController::class, 'categoryDetail'])->name(
 
 Route::get('/newsroom', [HomeController::class, 'newsroom'])->name('newsroom');
 
+Route::get('/authors', [HomeController::class, 'authorList'])->name('author-list');
+
+Route::get('/authors/{slug}', [HomeController::class, 'authorDetail'])->name('author-detail');
+
 Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => 'auth'], function () {
 
     // Dashboard
