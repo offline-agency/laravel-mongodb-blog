@@ -41,8 +41,19 @@ class BenchmarkCommandTest extends TestCase
      * The whole smoke profile against MongoDB and MySQL, as the "Benchmark smoke" CI job runs it:
      * every adapter, every operation, the equivalence and integrity checks and both reports.
      */
+    public function test_a_failing_run_is_reported_and_exits_with_failure(): void
+    {
+        config(['database.connections.benchmark_mysql.port' => 1]); // nothing listens there
+
+        $this->artisan('blog:benchmark', ['--profile' => 'smoke', '--output' => sys_get_temp_dir().'/blog-benchmark-failed.json'])
+            ->expectsOutputToContain('Benchmark failed:')
+            ->assertExitCode(1);
+    }
+
     public function test_the_smoke_profile_runs_every_implementation_and_writes_both_reports(): void
     {
+        // two scales: the adapters are set up twice, as in the full profile
+        config(['benchmark.profiles.smoke.scales' => [['categories' => 6, 'links' => 2], ['categories' => 6, 'links' => 1]]]);
         $output = sys_get_temp_dir().'/blog-benchmark-'.bin2hex(random_bytes(4)).'/smoke.json';
 
         $this->artisan('blog:benchmark', ['--profile' => 'smoke', '--seed' => '42', '--output' => $output])

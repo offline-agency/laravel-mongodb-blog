@@ -58,6 +58,9 @@ class EdgeCasesTest extends TestCase
         Livewire::test(CategoryForm::class)
             ->set('name', 'Food')->set('description', 'x')->set('media_path', 'dog.jpeg')
             ->call('save')->assertHasErrors(['sync'])->assertNoRedirect()->assertSee('Rejected by AutoSync.');
+        Livewire::test(CategoryForm::class, ['categoryId' => (string) $category->id])
+            ->set('name', 'Journeys')
+            ->call('save')->assertHasErrors(['sync'])->assertNoRedirect();
         Livewire::test(AuthorForm::class)
             ->set('name', 'Ada Lovelace')
             ->call('save')->assertHasErrors(['sync'])->assertNoRedirect()->assertSee('Rejected by AutoSync.');
