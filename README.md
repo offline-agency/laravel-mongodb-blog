@@ -16,6 +16,7 @@ Clone it, run it, inspect the stored documents from the admin, and benchmark the
 - [Requirements](#requirements)
 - [Quick start](#quick-start)
 - [Walkthrough: one link, two documents](#walkthrough-one-link-two-documents)
+- [Every relationship type](#every-relationship-type)
 - [AutoSync 4.0 features in the demo](#autosync-40-features-in-the-demo)
 - [Benchmark](#benchmark)
 - [Testing](#testing)
@@ -47,7 +48,7 @@ npm install && npm run build
 cp .env.example .env
 php artisan key:generate
 php artisan migrate                # MongoDB has no schema: this only creates the indexes
-php artisan db:seed                # 10 categories, 50 articles, comments, one user
+php artisan db:seed                # 10 categories, 50 articles, comments, one user, 3 desks, 7 authors
 php artisan serve
 ```
 
@@ -142,6 +143,32 @@ Open any article in the admin (**Articles → Edit**) to see the **Stored projec
 
 The category page (`/category/{slug}`) queries the articles collection on `categories.slug.en`, sorted by publication date and then by number. It is served by the `category_page` index that `php artisan migrate` creates.
 
+## Every relationship type
+
+laravel-mongo-auto-sync supports four relationship types: `EmbedsOne`, `EmbedsMany`, `HasOne` and `HasMany`. An embedded relationship can have a target collection that keeps a copy back (`EmbedsMany` or `EmbedsOne` on the target), or no target at all. Articles and categories use two of these combinations. The **Newsroom** (desks and authors, `/newsroom` and **Admin → Authors / Desks**) uses the rest:
+
+| Relationship | Target | Declared in | Example |
+|---|---|---|---|
+| `EmbedsMany` | `EmbedsMany` | `Article.categories` ↔ `Category.articles` | many-to-many: an article in several categories |
+| `EmbedsOne` | `EmbedsMany` | `Author.desk` → `Desk.authors` | many-to-one: an author belongs to one desk, the desk embeds all its authors |
+| `EmbedsMany` | `EmbedsOne` | `Desk.authors` → `Author.desk` | the inverse: renaming a desk updates the copy in every author |
+| `EmbedsOne` | `EmbedsOne` | `Desk.head` ↔ `Author.headed_desk` | one-to-one: a desk has one head, an author heads at most one desk |
+| `EmbedsOne` | none | `Author.website` | a value object stored inside the document |
+| `EmbedsMany` | none | `Author.links` | a list of value objects stored inside the document |
+| `HasOne` | none (referenced) | `Author.profile` → `author_profiles` | a separate document, updated in place by its `id` |
+| `HasMany` | none (referenced) | `Article.comments` → `comments` | reader comments, deleted with the article (`onParentDelete: delete`) |
+
+All writes go through `AuthorWriter` and `DeskWriter`. The edit pages have a **Stored documents** panel that reads both sides from MongoDB. `tests/Feature/NewsroomSyncTest.php` checks every relationship on both sides after a fresh read, and it ends with `mongo-sync:analyse` finding no anomaly.
+
+**What the application does itself.** The synchronous sync writes and refreshes an `EmbedsOne` target, but it does not clear one. It removes only `EmbedsMany` copies (`RelationshipMongoTrait::batchHandleSubTarget`). The queued `SyncTargetJob` does clear them. So, on the synchronous path, these cases leave an old copy behind:
+- changing or removing a desk head;
+- deleting a desk;
+- deleting an author who heads a desk.
+
+Keeping `Desk.head` one-to-one is also up to the application. `App\Support\EmbedsOneTargets` clears those copies with one atomic update each, matched on `ref_id`. Without it, 6 of the 15 tests in `NewsroomSyncTest` fail, and `analyse` reports the stale copies.
+
+**Payload format.** An `EmbedsOne` or `HasOne` payload is a JSON list holding one document (`[{...}]`), or `null` for none. A bare object is rejected with `InvalidRequestException`.
+
 ## AutoSync 4.0 features in the demo
 
 | Feature | Where to see it |
@@ -218,6 +245,7 @@ Each test asserts the state stored in MongoDB after a fresh read:
 | File | What it covers |
 |---|---|
 | `SyncLifecycleTest` | create, rename, move and delete, checked on both sides of the link |
+| `NewsroomSyncTest`, `NewsroomAdminTest` | the other relationship types (desks and authors), their admin screens and `/newsroom` |
 | `ArticleCrudTest`, `CategoryCrudTest` | HTTP CRUD: validation, forged fields, 404s |
 | `LivewireAdminTest` | the walkthrough, driven through the admin components |
 | `AutoSyncFeaturesTest` | the 4.0 features listed above |

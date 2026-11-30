@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Article;
 use App\Models\Category;
+use App\Models\Desk;
 
 class HomeController extends Controller
 {
@@ -58,6 +59,16 @@ class HomeController extends Controller
         return view('category.detail')->with([
             'category' => $category,
             'articles' => $articles,
+        ]);
+    }
+
+    /**
+     * One query on the desks collection: each desk embeds a copy of its head and of its authors.
+     */
+    public function newsroom()
+    {
+        return view('newsroom.index')->with([
+            'desks' => Desk::orderBy('name')->get(),
         ]);
     }
 }
