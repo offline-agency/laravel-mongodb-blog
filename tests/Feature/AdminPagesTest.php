@@ -13,6 +13,7 @@ class AdminPagesTest extends TestCase
 
     public function test_guests_are_redirected_to_login_from_every_admin_route(): void
     {
+        $this->get('/admin')->assertRedirect('/login');
         $this->get('/admin/dashboard')->assertRedirect('/login');
         $this->get('/admin/articles')->assertRedirect('/login');
         $this->get('/admin/articles/create')->assertRedirect('/login');
@@ -28,6 +29,13 @@ class AdminPagesTest extends TestCase
         $this->post('/admin/categories/abc/delete')->assertRedirect('/login');
         $this->get('/admin/sync')->assertRedirect('/login');
         $this->get('/admin/admin/categories')->assertRedirect('/login');
+    }
+
+    public function test_the_admin_root_redirects_to_the_dashboard(): void
+    {
+        $this->actingAs($this->seedUser())
+            ->get('/admin')
+            ->assertRedirect('/admin/dashboard');
     }
 
     public function test_dashboard_shows_the_counters(): void
