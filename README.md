@@ -2,7 +2,7 @@
 
 [![Laravel](https://github.com/offline-agency/laravel-mongodb-blog/actions/workflows/laravel.yml/badge.svg)](https://github.com/offline-agency/laravel-mongodb-blog/actions/workflows/laravel.yml)
 [![Release](https://img.shields.io/github/v/release/offline-agency/laravel-mongodb-blog?sort=semver)](https://github.com/offline-agency/laravel-mongodb-blog/releases)
-![PHP](https://img.shields.io/badge/PHP-8.6-777bb4)
+![PHP](https://img.shields.io/badge/PHP-8.4%20%7C%208.5%20%7C%208.6-777bb4)
 ![Laravel](https://img.shields.io/badge/Laravel-13-ff2d20)
 ![MongoDB](https://img.shields.io/badge/MongoDB-8.0-47a248)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE.md)
@@ -26,7 +26,7 @@ Clone it, run it, inspect the stored documents from the admin, and benchmark the
 
 | Requirement | Version |
 |---|---|
-| PHP | 8.6 with `ext-mongodb` (`pdo_mysql` for the benchmark only) |
+| PHP | 8.4, 8.5 or 8.6 with `ext-mongodb` (`pdo_mysql` for the benchmark only) |
 | [Laravel](https://laravel.com) | 13 |
 | MongoDB | 8.0 (standalone is enough) |
 | Node.js | 20 or later, to build the front end (Vite, Bootstrap 5.3, Livewire 4) |
@@ -232,7 +232,7 @@ Every pull request merged into `main` becomes a release once CI has passed on it
 
 - The first release is **v1.0.0**, for the activation pull request named in `.github/release/release-config.json` (#7).
 - After that, the label picks the bump: `release:major`, `release:minor` or `release:patch`. No label means a patch. Two release labels on one pull request fail the `Release label` check and the release.
-- The required checks are the `Tests (PHP 8.6)` and `Benchmark smoke` jobs. The merge commit must be reachable from `main`.
+- The required checks are the `Tests (PHP 8.4)`, `Tests (PHP 8.5)`, `Tests (PHP 8.6)` and `Benchmark smoke` jobs. The merge commit must be reachable from `main`.
 - The tag is an annotated `vX.Y.Z` on the merge commit. Both the tag and the GitHub release carry a `release-metadata` line, so re-runs change nothing.
 - A run releases every pending pull request in merge order: one that was missed is released before the one that triggered the run. A tag without its release gets the release. A release tag pointing at another commit stops the run.
 - Runs are serialized. A manual run (**Actions → Release → Run workflow**) is a dry run unless `dry_run` is unchecked, and a dry run sends no write requests.
