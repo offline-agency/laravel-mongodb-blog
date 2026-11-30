@@ -1,10 +1,29 @@
 {
-    "name": "laravel/laravel",
+    "name": "offline-agency/laravel-mongodb-blog",
     "type": "project",
-    "description": "The Laravel Framework.",
+    "description": "Demo blog built with Laravel and MongoDB: embedded documents, multilingual fields and automatic collection sync with laravel-mongo-auto-sync.",
     "keywords": [
-        "framework",
-        "laravel"
+        "laravel",
+        "mongodb",
+        "laravel mongodb",
+        "blog",
+        "demo",
+        "example",
+        "embedded documents",
+        "multilingual",
+        "livewire",
+        "laravel-mongo-auto-sync"
+    ],
+    "homepage": "https://github.com/offline-agency/laravel-mongodb-blog",
+    "support": {
+        "issues": "https://github.com/offline-agency/laravel-mongodb-blog/issues",
+        "source": "https://github.com/offline-agency/laravel-mongodb-blog"
+    },
+    "authors": [
+        {
+            "name": "Offline Agency",
+            "homepage": "https://offlineagency.it"
+        }
     ],
     "license": "MIT",
     "require": {
