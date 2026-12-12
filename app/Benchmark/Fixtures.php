@@ -178,8 +178,8 @@ final class Fixtures
 
         // the moves are generated in order against the categories each article holds at that point
         $linked = array_map(fn (array $article) => $article['categories'], array_intersect_key($byId, array_flip($mutable)));
-        // enough articles for page 3 of a date window on average: about 4 pages of matches
-        $windowSteps = max(1, (int) ceil(4 * self::PAGE_SIZE * self::DATE_STEPS / $this->articleCount));
+        // enough articles for page 3 of a date window on average: about 4 pages of matches (the whole range below 40 articles)
+        $windowSteps = min(self::DATE_STEPS, max(1, (int) ceil(4 * self::PAGE_SIZE * self::DATE_STEPS / $this->articleCount)));
 
         $workload = [
             'read_article_detail' => array_map(fn () => $byId[$this->pick($stable)]['slug'], $runs),
