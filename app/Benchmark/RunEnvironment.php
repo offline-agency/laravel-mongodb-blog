@@ -46,4 +46,13 @@ final class RunEnvironment
 
         return ['os' => $os, 'cpu' => $cpu ?: 'unknown', 'cores' => $cores, 'memory_gb' => round($memory / 1024 ** 3, 1)];
     }
+
+    /**
+     * The machine behind a container: PHP inside Docker sees the VM only, so the host is declared by the
+     * caller (BENCH_HOST_DESCRIPTION, for example "Apple M4 Pro, 14 cores, 24 GB, macOS 15.4.1").
+     */
+    public static function host(?string $declared): string
+    {
+        return $declared !== null && trim($declared) !== '' ? trim($declared) : 'not declared (the hardware line is what PHP sees)';
+    }
 }

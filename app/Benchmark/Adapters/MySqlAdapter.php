@@ -37,6 +37,18 @@ final class MySqlAdapter implements Adapter
         return 'mysql';
     }
 
+    public function description(): string
+    {
+        return 'MySQL, Laravel query builder on normalised tables with an indexed article_category pivot';
+    }
+
+    public function activate(): void {}
+
+    public function settle(float $startedAt): ?array
+    {
+        return null;
+    }
+
     private function db(): Connection
     {
         return DB::connection('benchmark_mysql');
@@ -179,7 +191,19 @@ final class MySqlAdapter implements Adapter
 
     public function readArticleDetail(string $slug): ?array
     {
-        $article = $this->db()->table('articles')->where('slug', $slug)->first();
+        return $this->detail($this->db()->table('articles')->where('slug', $slug)->first());
+    }
+
+    public function readArticleById(int $id): ?array
+    {
+        return $this->detail($this->db()->table('articles')->find($id));
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function detail(?object $article): ?array
+    {
         if ($article === null) {
             return null;
         }
@@ -230,6 +254,50 @@ final class MySqlAdapter implements Adapter
         ];
     }
 
+    public function readFilteredPage(array $query): array
+    {
+        $rows = $this->db()->table('articles')
+            ->whereBetween('publication_date', [$query['from'], $query['to']])
+            ->orderByDesc('publication_date')
+            ->orderByDesc('id')
+            ->offset(($query['page'] - 1) * Fixtures::PAGE_SIZE)
+            ->limit(Fixtures::PAGE_SIZE + 1)
+            ->get(['id', 'title', 'publication_date']);
+        $page = $rows->take(Fixtures::PAGE_SIZE);
+        $links = $this->categorySlugsOf($page->pluck('id')->all());
+
+        return [
+            'articles' => $page->map(fn ($row) => [
+                'id' => (int) $row->id,
+                'title' => $row->title,
+                'publication_date' => $row->publication_date,
+                'categories' => $links[$row->id] ?? [],
+            ])->values()->all(),
+            'has_more' => $rows->count() > Fixtures::PAGE_SIZE,
+        ];
+    }
+
+    /**
+     * @param  list<int>  $ids
+     * @return array<int, list<string>> article id => category slugs in the user's order
+     */
+    private function categorySlugsOf(array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        return $this->db()->table('article_category')
+            ->join('categories', 'categories.id', '=', 'article_category.category_id')
+            ->whereIn('article_category.article_id', $ids)
+            ->orderBy('article_category.article_id')
+            ->orderBy('article_category.position')
+            ->get(['article_category.article_id', 'categories.slug'])
+            ->groupBy('article_id')
+            ->map(fn ($rows) => $rows->pluck('slug')->all())
+            ->all();
+    }
+
     public function createArticle(array $article): void
     {
         $categoryIds = array_map(fn (string $slug) => $this->categoryIds[$slug], $article['categories']);
@@ -244,6 +312,20 @@ final class MySqlAdapter implements Adapter
                 $categoryIds,
                 array_keys($categoryIds),
             ));
+        });
+    }
+
+    public function importArticles(array $articles): void
+    {
+        $this->db()->transaction(function () use ($articles) {
+            $now = CarbonImmutable::now('UTC')->toDateTimeString();
+            $this->db()->table('articles')->insert(array_map(fn (array $article) => $this->articleRow($article, $now), $articles));
+            // the slugs are unique: one query gives the new ids
+            $ids = $this->db()->table('articles')->whereIn('slug', array_column($articles, 'slug'))->pluck('id', 'slug');
+            $this->db()->table('article_category')->insert(array_merge(...array_map(
+                fn (array $article) => $this->pivotRows((int) $ids[$article['slug']], $article['categories']),
+                $articles,
+            )));
         });
     }
 
@@ -269,6 +351,28 @@ final class MySqlAdapter implements Adapter
             ->update(['category_id' => $this->categoryIds[$move['to']]]);
     }
 
+    public function bulkUpdateArticles(array $update): void
+    {
+        $this->db()->table('articles')->whereIn('id', $update['ids'])->update([
+            'publication_date' => $update['publication_date'],
+            'updated_at' => CarbonImmutable::now('UTC')->toDateTimeString(),
+        ]);
+    }
+
+    public function renameCategory(array $rename): void
+    {
+        $this->db()->table('categories')->where('id', $this->categoryIds[$rename['slug']])->update([
+            'name' => $rename['name'],
+            'description' => $rename['description'],
+            'updated_at' => CarbonImmutable::now('UTC')->toDateTimeString(),
+        ]);
+    }
+
+    public function bulkDeleteArticles(array $delete): void
+    {
+        $this->db()->table('articles')->whereIn('id', $delete['ids'])->delete();
+    }
+
     public function deleteArticle(array $delete): void
     {
         // the pivot rows and the comments go with the article (ON DELETE CASCADE)
@@ -292,9 +396,16 @@ final class MySqlAdapter implements Adapter
             'exists' => $article !== null,
             'title' => $article?->title,
             'slug' => $article?->slug,
+            'publication_date' => $article?->publication_date,
             'categories' => $slugs,
             'copies' => $copies,
         ];
+    }
+
+    public function categoryState(string $slug): array
+    {
+        // nothing is copied: a join cannot be stale
+        return ['name' => $this->db()->table('categories')->where('slug', $slug)->value('name'), 'stale_copies' => 0];
     }
 
     public function integrity(): array
@@ -306,6 +417,42 @@ final class MySqlAdapter implements Adapter
             ->count();
 
         return $orphans === 0 ? [] : ["$orphans pivot rows point at a missing row"];
+    }
+
+    public function explain(string $operation, mixed $input): array
+    {
+        $query = match ($operation) {
+            'read_article_detail' => $this->db()->table('articles')->where('slug', $input)->limit(1),
+            'read_article_by_id' => $this->db()->table('articles')->where('id', $input)->limit(1),
+            'read_category_page' => $this->db()->table('article_category')
+                ->join('articles', 'articles.id', '=', 'article_category.article_id')
+                ->where('article_category.category_id', $this->categoryIds[$input])
+                ->orderByDesc('articles.publication_date')->orderByDesc('articles.id')->limit(Fixtures::PAGE_SIZE + 1),
+            'read_filtered_page' => $this->db()->table('articles')
+                ->whereBetween('publication_date', [$input['from'], $input['to']])
+                ->orderByDesc('publication_date')->orderByDesc('id')
+                ->offset(($input['page'] - 1) * Fixtures::PAGE_SIZE)->limit(Fixtures::PAGE_SIZE + 1),
+        };
+        $rows = collect($this->db()->select('EXPLAIN '.$query->toSql(), $query->getBindings()));
+
+        return [
+            'indexes' => $rows->pluck('key')->filter()->values()->all(),
+            // type ALL: every row of the table is read
+            'full_scan' => $rows->contains(fn ($row) => $row->type === 'ALL'),
+            'examined' => (int) $rows->sum('rows'),
+            'returned' => null,
+        ];
+    }
+
+    public function storage(): array
+    {
+        $this->db()->statement('ANALYZE TABLE articles, categories, article_category, comments');
+        $sizes = $this->db()->selectOne(
+            'SELECT SUM(data_length) AS data_bytes, SUM(index_length) AS index_bytes FROM information_schema.TABLES WHERE table_schema = ?',
+            [$this->databaseName],
+        );
+
+        return ['data_bytes' => (int) $sizes->data_bytes, 'index_bytes' => (int) $sizes->index_bytes];
     }
 
     public function environment(): array

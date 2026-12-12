@@ -22,7 +22,7 @@ use Illuminate\Validation\ValidationException;
 class ArticleWriter
 {
     /**
-     * @param  array{title: string, excerpt: string, content: string, author: string, media_path: string, publication_date: string, category_ids: list<string>}  $input
+     * @param  array{title: string, excerpt: string, content: string, author: string, media_path: string, publication_date: string, category_ids: list<string>, slug?: string}  $input
      */
     public function create(array $input, bool $syncTargets = true): Article
     {
@@ -106,7 +106,7 @@ class ArticleWriter
     }
 
     /**
-     * @param  array{title: string, excerpt: string, content: string, author: string, media_path: string, publication_date: string}  $input
+     * @param  array{title: string, excerpt: string, content: string, author: string, media_path: string, publication_date: string, slug?: string}  $input
      * @return array<string, string>
      */
     private function plainFields(array $input, int $number): array
@@ -118,7 +118,8 @@ class ArticleWriter
             'author' => $input['author'],
             'media_path' => $input['media_path'],
             'publication_date' => CarbonImmutable::parse($input['publication_date'], 'UTC')->toDateTimeString(),
-            'slug' => self::slug($input['title'], $number),
+            // an import keeps the slug of its source; otherwise the slug is derived from the title and number
+            'slug' => $input['slug'] ?? self::slug($input['title'], $number),
         ];
     }
 

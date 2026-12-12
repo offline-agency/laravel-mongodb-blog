@@ -53,6 +53,14 @@ return [
             'database' => env('BENCH_MONGO_MANUAL_DATABASE', 'blog_bench_manual'),
         ],
 
+        // php artisan blog:benchmark: laravel-mongodb without the package, categories referenced by id
+        'benchmark_mongodb_plain' => [
+            'driver' => 'mongodb',
+            'host' => env('BENCH_MONGO_HOST', env('MONGO_HOST', '127.0.0.1')),
+            'port' => env('BENCH_MONGO_PORT', env('MONGO_PORT', 27017)),
+            'database' => env('BENCH_MONGO_PLAIN_DATABASE', 'blog_bench_plain'),
+        ],
+
         // php artisan blog:benchmark: articles, categories and an indexed pivot table
         'benchmark_mysql' => [
             'driver' => 'mysql',

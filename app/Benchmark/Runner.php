@@ -3,31 +3,56 @@
 namespace App\Benchmark;
 
 use App\Benchmark\Adapters\Adapter;
+use App\Services\ArticleWriter;
 use Closure;
+use Random\Engine\Mt19937;
+use Random\Randomizer;
 use RuntimeException;
 
 /**
- * Runs the six operations of one scale on every adapter.
+ * Runs every operation of one scale on every adapter, once (one repetition).
  *
- * Samples are interleaved: sample i runs on every adapter before sample i + 1, starting from a
- * different adapter each time, so drift (cache warm-up, background flushes) spreads evenly.
- * Only the operation call is inside the timed interval. Equality of the results, the expected
- * stored state and the integrity of both projections are checked outside it; any difference
- * throws, and the command fails.
+ * - The operations run in an order shuffled from the seed and the repetition number.
+ * - Sample i runs on every adapter before sample i + 1, in an adapter order shuffled per sample,
+ *   so drift (cache warm-up, background flushes) spreads evenly.
+ * - Only the operation call is timed (hrtime). Work an adapter leaves to a queue is waited for
+ *   after the timed interval (settle) and reported separately.
+ * - After each sample, read results must be identical across adapters, and every adapter must
+ *   hold the expected state of what the write touched, in both directions of the link. Any
+ *   difference throws, and the command fails without a report.
  */
 final class Runner
 {
     public const OPERATIONS = [
         'read_article_detail',
+        'read_article_by_id',
         'read_category_page',
+        'read_filtered_page',
         'create_article',
+        'import_articles',
         'rename_article',
         'reassign_article',
+        'bulk_update_articles',
+        'rename_category',
         'delete_article',
+        'bulk_delete_articles',
     ];
 
-    /** @var array<int, array{exists: bool, title: string|null, slug: string|null, categories: list<string>, copies: array<string, string>}> */
+    public const READS = ['read_article_detail', 'read_article_by_id', 'read_category_page', 'read_filtered_page'];
+
+    /** Untouched articles re-checked on every adapter at the end, besides every touched one. */
+    private const FINAL_SAMPLE = 200;
+
+    /** @var array<int, array{exists: bool, title: string|null, slug: string|null, publication_date: string|null, categories: list<string>, copies: array<string, string>}> */
     private array $expected = [];
+
+    /** @var array<string, string> category slug => expected name */
+    private array $categoryNames = [];
+
+    /** @var array<int, true> */
+    private array $touched = [];
+
+    private int $nextNumber = 0;
 
     /**
      * @param  list<Adapter>  $adapters
@@ -36,96 +61,135 @@ final class Runner
     public function __construct(private readonly array $adapters, private readonly ?Closure $progress = null) {}
 
     /**
-     * @return array<string, mixed> the scale's report entry
+     * @return array{operation_order: list<string>, operations: array<string, array<string, array<string, list<mixed>>>>, plans: array<string, array<string, array<string, mixed>>>, storage: array<string, array{data_bytes: int, index_bytes: int}>}
      */
-    public function run(Fixtures $fixtures): array
+    public function run(Fixtures $fixtures, int $repetition = 1): array
     {
-        $this->say("scale {$fixtures->name()}: seeding {$fixtures->articleCount} articles, {$fixtures->categoryCount} categories, {$fixtures->links} link(s) per article");
+        $random = new Randomizer(new Mt19937($fixtures->seed * 7919 + $repetition));
+        $this->say("scale {$fixtures->name()}, repetition $repetition: seeding {$fixtures->articleCount} articles, {$fixtures->categoryCount} categories, {$fixtures->links} link(s) per article");
         foreach ($this->adapters as $adapter) {
             $adapter->setUp($fixtures);
         }
-        $this->expected = [];
+        $this->expected = $this->touched = [];
         foreach ($fixtures->articles as $article) {
-            $this->expected[$article['id']] = self::linked($article['title'], $article['slug'], $article['categories']);
+            $this->expected[$article['id']] = self::linked($article['title'], $article['slug'], $article['publication_date'], $article['categories']);
         }
+        $this->categoryNames = array_column($fixtures->categories, 'name', 'slug');
+        $this->nextNumber = $fixtures->articleCount + 1;
         $this->assertIntegrity('after seeding');
 
-        $articles = array_column($fixtures->articles, null, 'id');
-        $operations = [];
-        foreach (self::OPERATIONS as $operation) {
-            $this->say("  $operation");
-            $timings = $counts = [];
-            foreach ($fixtures->workload[$operation] as $i => $input) {
-                $results = [];
-                foreach ($this->rotated($i) as $adapter) {
-                    $prepared = $operation === 'reassign_article' ? $adapter->prepareReassign($input, $articles[$input['id']]) : null;
+        $plans = [];
+        foreach (self::READS as $operation) {
+            foreach ($this->adapters as $adapter) {
+                $adapter->activate();
+                $plan = $adapter->explain($operation, $fixtures->workload[$operation][0]);
+                if ($plan['full_scan']) {
+                    throw new RuntimeException("$operation on {$adapter->name()} scans the whole collection or table: ".json_encode($plan));
+                }
+                $plans[$operation][$adapter->name()] = $plan;
+            }
+        }
 
+        $articles = array_column($fixtures->articles, null, 'id');
+        $order = $random->shuffleArray(self::OPERATIONS);
+        $operations = [];
+        foreach ($order as $operation) {
+            $this->say("  $operation");
+            $results = array_fill_keys(array_map(fn (Adapter $a) => $a->name(), $this->adapters), [
+                'latency_ms' => [], 'commands' => [], 'memory_bytes' => [], 'consistency_ms' => [], 'job_ms' => [], 'jobs' => [],
+            ]);
+            foreach ($fixtures->workload[$operation] as $i => $input) {
+                $outputs = [];
+                foreach ($random->shuffleArray($this->adapters) as $adapter) {
+                    $adapter->activate();
+                    $prepared = $operation === 'reassign_article' ? $adapter->prepareReassign($input, $this->current($articles, $input['id'])) : null;
+
+                    memory_reset_peak_usage();
+                    $memory = memory_get_usage();
                     $adapter->startCounting();
+                    $startedAt = microtime(true);
                     $start = hrtime(true);
-                    $result = $this->call($adapter, $operation, $input, $prepared);
+                    $output = $this->call($adapter, $operation, $input, $prepared);
                     $elapsed = (hrtime(true) - $start) / 1e6;
                     $count = $adapter->takeCounts();
+                    $peak = memory_get_peak_usage() - $memory;
+                    $settled = $adapter->settle($startedAt);
 
                     if ($i >= $fixtures->warmup) {
-                        $timings[$adapter->name()][] = $elapsed;
-                        $counts[$adapter->name()][] = $count;
+                        $r = &$results[$adapter->name()];
+                        $r['latency_ms'][] = $elapsed;
+                        $r['commands'][] = $count;
+                        $r['memory_bytes'][] = $peak;
+                        $r['consistency_ms'][] = $settled['consistent_ms'] ?? $elapsed;
+                        $r['job_ms'][] = $settled['job_ms'] ?? 0.0;
+                        $r['jobs'][] = $settled['jobs'] ?? 0;
+                        unset($r);
                     }
-                    $results[$adapter->name()] = $result;
+                    $outputs[$adapter->name()] = $output;
                 }
-                $this->verify($operation, $input, $results, $fixtures, $i);
+                $this->verify($operation, $input, $outputs, $i);
             }
-
-            foreach ($this->adapters as $adapter) {
-                $name = $adapter->name();
-                $operations[$operation][$name] = Stats::latency($timings[$name]) + [
-                    'db_commands' => self::commandSummary($counts[$name]),
-                ];
-            }
+            $operations[$operation] = $results;
         }
 
         $this->assertIntegrity('after the run');
-        $this->assertAllStates();
+        $this->assertFinalStates($random);
 
-        return [
-            'name' => $fixtures->name(),
-            'articles' => $fixtures->articleCount,
-            'categories' => $fixtures->categoryCount,
-            'links_per_article' => $fixtures->links,
-            'articles_per_category' => round($fixtures->articleCount * $fixtures->links / $fixtures->categoryCount, 1),
-            'warmup' => $fixtures->warmup,
-            'samples' => $fixtures->samples,
-            'operations' => $operations,
-        ];
+        $storage = [];
+        foreach ($this->adapters as $adapter) {
+            $adapter->activate();
+            $storage[$adapter->name()] = $adapter->storage();
+        }
+
+        return ['operation_order' => $order, 'operations' => $operations, 'plans' => $plans, 'storage' => $storage];
+    }
+
+    /**
+     * The article as the edit form shows it: the seeded fields with the current title and links.
+     *
+     * @param  array<int, array<string, mixed>>  $articles
+     * @return array<string, mixed>
+     */
+    private function current(array $articles, int $id): array
+    {
+        return ['title' => $this->expected[$id]['title'], 'categories' => $this->expected[$id]['categories'], 'publication_date' => $this->expected[$id]['publication_date']] + $articles[$id];
     }
 
     private function call(Adapter $adapter, string $operation, mixed $input, mixed $prepared): mixed
     {
         return match ($operation) {
             'read_article_detail' => $adapter->readArticleDetail($input),
+            'read_article_by_id' => $adapter->readArticleById($input),
             'read_category_page' => $adapter->readCategoryPage($input),
+            'read_filtered_page' => $adapter->readFilteredPage($input),
             'create_article' => $adapter->createArticle($input),
+            'import_articles' => $adapter->importArticles($input),
             'rename_article' => $adapter->renameArticle($input),
             'reassign_article' => $adapter->reassignArticle($input, $prepared),
+            'bulk_update_articles' => $adapter->bulkUpdateArticles($input),
+            'rename_category' => $adapter->renameCategory($input),
             'delete_article' => $adapter->deleteArticle($input),
+            'bulk_delete_articles' => $adapter->bulkDeleteArticles($input),
         };
     }
 
     /**
-     * @param  array<string, mixed>  $results
+     * @param  array<string, mixed>  $outputs
      */
-    private function verify(string $operation, mixed $input, array $results, Fixtures $fixtures, int $i): void
+    private function verify(string $operation, mixed $input, array $outputs, int $i): void
     {
-        if (str_starts_with($operation, 'read_')) {
-            $reference = reset($results);
-            if ($reference === null || ($operation === 'read_category_page' && $reference['articles'] === [])) {
+        if (in_array($operation, self::READS, true)) {
+            $reference = reset($outputs);
+            $empty = $reference === null || ($operation === 'read_category_page' && $reference['articles'] === []);
+            if ($empty) {
                 throw new RuntimeException("$operation #$i returned nothing for ".json_encode($input));
             }
-            foreach ($results as $name => $result) {
-                if ($result !== $reference) {
+            foreach ($outputs as $name => $output) {
+                if ($output !== $reference) {
                     throw new RuntimeException(sprintf(
                         "%s #%d: %s differs from %s\n%s\n%s",
-                        $operation, $i, $name, array_key_first($results),
-                        json_encode($result), json_encode($reference),
+                        $operation, $i, $name, array_key_first($outputs),
+                        json_encode($output), json_encode($reference),
                     ));
                 }
             }
@@ -133,38 +197,71 @@ final class Runner
             return;
         }
 
-        $id = match ($operation) {
-            'create_article' => $fixtures->articleCount + $i + 1,
-            default => $input['id'],
-        };
-        $this->expected[$id] = match ($operation) {
-            'create_article' => self::linked($input['title'], $input['slug'], $input['categories']),
-            'rename_article' => self::linked($input['title'], $input['slug'], $this->expected[$id]['categories']),
-            'reassign_article' => self::linked(
-                $this->expected[$id]['title'],
-                $this->expected[$id]['slug'],
-                array_map(fn (string $slug) => $slug === $input['from'] ? $input['to'] : $slug, $this->expected[$id]['categories']),
-            ),
-            'delete_article' => ['exists' => false, 'title' => null, 'slug' => null, 'categories' => [], 'copies' => []],
-        };
-        $this->assertState($id, "$operation #$i");
+        $context = "$operation #$i";
+        switch ($operation) {
+            case 'create_article':
+                $id = $this->nextNumber++;
+                $this->expected[$id] = self::linked($input['title'], ArticleWriter::slug($input['title'], $id), $input['publication_date'], $input['categories']);
+                $this->assertState($id, $context);
+                break;
+            case 'import_articles':
+                foreach ($input as $article) {
+                    $id = $this->nextNumber++;
+                    $this->expected[$id] = self::linked($article['title'], $article['slug'], $article['publication_date'], $article['categories']);
+                    $this->assertState($id, $context);
+                }
+                break;
+            case 'rename_article':
+                $e = $this->expected[$input['id']];
+                $this->expected[$input['id']] = self::linked($input['title'], $input['slug'], $e['publication_date'], $e['categories']);
+                $this->assertState($input['id'], $context);
+                break;
+            case 'reassign_article':
+                $e = $this->expected[$input['id']];
+                $this->expected[$input['id']] = self::linked($e['title'], $e['slug'], $e['publication_date'], array_map(
+                    fn (string $slug) => $slug === $input['from'] ? $input['to'] : $slug,
+                    $e['categories'],
+                ));
+                $this->assertState($input['id'], $context);
+                break;
+            case 'bulk_update_articles':
+                foreach ($input['ids'] as $id) {
+                    $e = $this->expected[$id];
+                    $this->expected[$id] = self::linked($e['title'], $e['slug'], $input['publication_date'], $e['categories']);
+                    $this->assertState($id, $context);
+                }
+                break;
+            case 'rename_category':
+                $this->categoryNames[$input['slug']] = $input['name'];
+                $this->assertCategory($input['slug'], $context);
+                break;
+            case 'delete_article':
+            case 'bulk_delete_articles':
+                foreach ($input['ids'] ?? [$input['id']] as $id) {
+                    $this->expected[$id] = ['exists' => false, 'title' => null, 'slug' => null, 'publication_date' => null, 'categories' => [], 'copies' => []];
+                    $this->assertState($id, $context);
+                }
+                break;
+        }
     }
 
     /**
      * @param  list<string>  $categories
-     * @return array{exists: bool, title: string|null, slug: string|null, categories: list<string>, copies: array<string, string>}
+     * @return array{exists: bool, title: string|null, slug: string|null, publication_date: string|null, categories: list<string>, copies: array<string, string>}
      */
-    private static function linked(string $title, string $slug, array $categories): array
+    private static function linked(string $title, string $slug, string $publicationDate, array $categories): array
     {
         $copies = array_fill_keys($categories, $title);
         ksort($copies);
 
-        return ['exists' => true, 'title' => $title, 'slug' => $slug, 'categories' => $categories, 'copies' => $copies];
+        return ['exists' => true, 'title' => $title, 'slug' => $slug, 'publication_date' => $publicationDate, 'categories' => $categories, 'copies' => $copies];
     }
 
     private function assertState(int $id, string $context): void
     {
+        $this->touched[$id] = true;
         foreach ($this->adapters as $adapter) {
+            $adapter->activate();
             $state = $adapter->state($id);
             if ($state !== $this->expected[$id]) {
                 throw new RuntimeException(sprintf(
@@ -175,17 +272,38 @@ final class Runner
         }
     }
 
-    private function assertAllStates(): void
+    private function assertCategory(string $slug, string $context): void
     {
-        $this->say('  checking every article on every adapter');
-        foreach (array_keys($this->expected) as $id) {
+        $expected = ['name' => $this->categoryNames[$slug], 'stale_copies' => 0];
+        foreach ($this->adapters as $adapter) {
+            $adapter->activate();
+            $state = $adapter->categoryState($slug);
+            if ($state !== $expected) {
+                throw new RuntimeException(sprintf('%s: category %s in %s is %s, expected %s', $context, $slug, $adapter->name(), json_encode($state), json_encode($expected)));
+            }
+        }
+    }
+
+    /**
+     * Every article a write touched, and a seeded sample of the others, on every adapter.
+     */
+    private function assertFinalStates(Randomizer $random): void
+    {
+        $this->say('  checking the touched articles and a sample of the others on every adapter');
+        $untouched = array_values(array_diff(array_keys($this->expected), array_keys($this->touched)));
+        $sample = array_slice($random->shuffleArray($untouched), 0, self::FINAL_SAMPLE);
+        foreach ([...array_keys($this->touched), ...$sample] as $id) {
             $this->assertState($id, 'final state');
+        }
+        foreach (array_keys($this->categoryNames) as $slug) {
+            $this->assertCategory($slug, 'final state');
         }
     }
 
     private function assertIntegrity(string $when): void
     {
         foreach ($this->adapters as $adapter) {
+            $adapter->activate();
             $problems = $adapter->integrity();
             if ($problems !== []) {
                 throw new RuntimeException(sprintf(
@@ -194,37 +312,6 @@ final class Runner
                 ));
             }
         }
-    }
-
-    /**
-     * @return list<Adapter>
-     */
-    private function rotated(int $i): array
-    {
-        $shift = $i % count($this->adapters);
-
-        return [...array_slice($this->adapters, $shift), ...array_slice($this->adapters, 0, $shift)];
-    }
-
-    /**
-     * @param  list<array{total: int, by_command: array<string, int>}>  $counts
-     * @return array{per_call_p50: float, per_call_max: int, by_command_per_call: array<string, float>}
-     */
-    private static function commandSummary(array $counts): array
-    {
-        $byCommand = [];
-        foreach ($counts as $count) {
-            foreach ($count['by_command'] as $command => $n) {
-                $byCommand[$command] = ($byCommand[$command] ?? 0) + $n;
-            }
-        }
-        ksort($byCommand);
-
-        return [
-            'per_call_p50' => Stats::median(array_column($counts, 'total')),
-            'per_call_max' => max(array_column($counts, 'total')),
-            'by_command_per_call' => array_map(fn (int $n) => round($n / count($counts), 2), $byCommand),
-        ];
     }
 
     private function say(string $line): void
