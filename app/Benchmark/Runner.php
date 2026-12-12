@@ -54,11 +54,18 @@ final class Runner
 
     private int $nextNumber = 0;
 
+    /** @var array<string, int> adapter => reads and states that matched only once the order of the links was ignored */
+    private array $orderOnly = [];
+
     /**
      * @param  list<Adapter>  $adapters
      * @param  Closure(string): void|null  $progress
      */
-    public function __construct(private readonly array $adapters, private readonly ?Closure $progress = null) {}
+    public function __construct(
+        private readonly array $adapters,
+        private readonly ?Closure $progress = null,
+        private readonly bool $strictLinkOrder = true,
+    ) {}
 
     /**
      * @return array{operation_order: list<string>, operations: array<string, array<string, array<string, list<mixed>>>>, plans: array<string, array<string, array<string, mixed>>>, storage: array<string, array{data_bytes: int, index_bytes: int}>}
@@ -71,6 +78,7 @@ final class Runner
             $adapter->setUp($fixtures);
         }
         $this->expected = $this->touched = [];
+        $this->orderOnly = array_fill_keys(array_map(fn (Adapter $a) => $a->name(), $this->adapters), 0);
         foreach ($fixtures->articles as $article) {
             $this->expected[$article['id']] = self::linked($article['title'], $article['slug'], $article['publication_date'], $article['categories']);
         }
@@ -141,7 +149,10 @@ final class Runner
             $storage[$adapter->name()] = $adapter->storage();
         }
 
-        return ['operation_order' => $order, 'operations' => $operations, 'plans' => $plans, 'storage' => $storage];
+        return [
+            'operation_order' => $order, 'operations' => $operations, 'plans' => $plans, 'storage' => $storage,
+            'link_order' => ['policy' => $this->strictLinkOrder ? 'strict' : 'unordered', 'order_only_differences' => $this->orderOnly],
+        ];
     }
 
     /**
@@ -179,13 +190,14 @@ final class Runner
     private function verify(string $operation, mixed $input, array $outputs, int $i): void
     {
         if (in_array($operation, self::READS, true)) {
-            $reference = reset($outputs);
+            // the first implementation of the list is the reference, whatever order the samples ran in
+            $reference = $outputs[$this->adapters[0]->name()];
             $empty = $reference === null || ($operation === 'read_category_page' && $reference['articles'] === []);
             if ($empty) {
                 throw new RuntimeException("$operation #$i returned nothing for ".json_encode($input));
             }
             foreach ($outputs as $name => $output) {
-                if ($output !== $reference) {
+                if (! $this->matches($name, $output, $reference)) {
                     throw new RuntimeException(sprintf(
                         "%s #%d: %s differs from %s\n%s\n%s",
                         $operation, $i, $name, array_key_first($outputs),
@@ -263,13 +275,49 @@ final class Runner
         foreach ($this->adapters as $adapter) {
             $adapter->activate();
             $state = $adapter->state($id);
-            if ($state !== $this->expected[$id]) {
+            if (! $this->matches($adapter->name(), $state, $this->expected[$id])) {
                 throw new RuntimeException(sprintf(
                     "%s: article %d in %s is not in the expected state\nstored:   %s\nexpected: %s",
                     $context, $id, $adapter->name(), json_encode($state), json_encode($this->expected[$id]),
                 ));
             }
         }
+    }
+
+    /**
+     * Whether a read or a stored state equals the expected one. With the unordered policy, a value that differs
+     * only in the order of an article's categories still matches, and is counted for the adapter: the report
+     * shows how often an implementation lost the order of the links.
+     */
+    private function matches(string $adapter, mixed $actual, mixed $expected): bool
+    {
+        if ($actual === $expected) {
+            return true;
+        }
+        if ($this->strictLinkOrder || self::withoutLinkOrder($actual) !== self::withoutLinkOrder($expected)) {
+            return false;
+        }
+        $this->orderOnly[$adapter]++;
+
+        return true;
+    }
+
+    /**
+     * The value with every list under a "categories" key sorted.
+     */
+    private static function withoutLinkOrder(mixed $value): mixed
+    {
+        if (! is_array($value)) {
+            return $value;
+        }
+        foreach ($value as $key => $item) {
+            $value[$key] = self::withoutLinkOrder($item);
+            if ($key === 'categories' && is_array($value[$key]) && array_is_list($value[$key])) {
+                usort($value[$key], fn (mixed $a, mixed $b) => strcmp((string) json_encode($a), (string) json_encode($b)));
+            }
+        }
+
+        return $value;
     }
 
     private function assertCategory(string $slug, string $context): void

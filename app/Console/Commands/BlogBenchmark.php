@@ -29,7 +29,9 @@ class BlogBenchmark extends Command
         {--profile=smoke : ci, smoke, medium, large or full (config/benchmark.php)}
         {--seed=42 : seed of the generated data, workload and order}
         {--repeat= : repetitions of every scale (default: the profile\'s)}
-        {--output= : JSON report path; the CSV, markdown summary and SVG chart are written next to it}';
+        {--output= : JSON report path; the CSV, markdown summary and SVG chart are written next to it}
+        {--durability= : default (the client sets no write concern) or journaled (MongoDB writes wait for the journal); default: BENCH_MONGO_JOURNAL}
+        {--link-order=strict : strict, or unordered to accept (and count) links whose order an implementation changed}';
 
     protected $description = 'Compare MySQL, MongoDB without copies, laravel-mongo-auto-sync (synchronous and queued) and hand-written MongoDB sync on the blog operations';
 
@@ -52,6 +54,19 @@ class BlogBenchmark extends Command
         $repeat = $this->option('repeat') ?? (string) $profile['repeat'];
         if (! ctype_digit((string) $repeat) || (int) $repeat < 1) {
             $this->error('--repeat must be a positive integer.');
+
+            return self::INVALID;
+        }
+        $durability = $this->option('durability') ?? (config('benchmark.mongodb.journal') ? 'journaled' : 'default');
+        if (! in_array($durability, ['default', 'journaled'], true)) {
+            $this->error('--durability must be default or journaled.');
+
+            return self::INVALID;
+        }
+        config(['benchmark.mongodb.journal' => $durability === 'journaled']);
+        $linkOrder = (string) $this->option('link-order');
+        if (! in_array($linkOrder, ['strict', 'unordered'], true)) {
+            $this->error('--link-order must be strict or unordered.');
 
             return self::INVALID;
         }
@@ -89,6 +104,9 @@ class BlogBenchmark extends Command
             'database.connections.benchmark_mongodb_plain.port' => $port,
             'database.connections.benchmark_mongodb_plain.database' => $targets->mongodb('plain'),
             'database.connections.benchmark_mysql.database' => $targets->mysqlDatabase,
+            'database.connections.benchmark_mongodb_manual.options' => self::journal(),
+            'database.connections.benchmark_mongodb_plain.options' => self::journal(),
+            'database.connections.mongodb.options' => self::journal((array) config('database.connections.mongodb.options')),
         ]);
         DB::purge('benchmark_mongodb_manual');
         DB::purge('benchmark_mongodb_plain');
@@ -106,7 +124,7 @@ class BlogBenchmark extends Command
             DB::connection('benchmark_mysql')->disableQueryLog();
 
             $worker = new Process(
-                [PHP_BINARY, base_path('artisan'), 'blog:benchmark-worker', $targets->mongodb('queue'), '--sleep='.config('benchmark.queue.worker_sleep')],
+                [PHP_BINARY, base_path('artisan'), 'blog:benchmark-worker', $targets->mongodb('queue'), '--sleep='.config('benchmark.queue.worker_sleep'), ...(config('benchmark.mongodb.journal') ? ['--journal'] : [])],
                 base_path(),
             );
             $worker->setTimeout(null);
@@ -119,7 +137,7 @@ class BlogBenchmark extends Command
                 new QueuedAutoSyncAdapter($targets->mongodb('queue'), $writer, $host, $port, fn () => $worker->isRunning(), (float) config('benchmark.queue.timeout')),
                 new ManualMongoAdapter('benchmark_mongodb_manual', $targets->mongodb('manual')),
             ];
-            $runner = new Runner($adapters, fn (string $line) => $this->line($line));
+            $runner = new Runner($adapters, fn (string $line) => $this->line($line), $linkOrder === 'strict');
 
             $scales = [];
             foreach ($profile['scales'] as $scale) {
@@ -156,7 +174,9 @@ class BlogBenchmark extends Command
             'status' => 'passed',
             'errors' => 0,
             'timeouts' => 0,
-            'command' => sprintf('php artisan blog:benchmark --profile=%s --seed=%d --repeat=%d', $profileName, $seed, $repeat),
+            'command' => sprintf('php artisan blog:benchmark --profile=%s --seed=%d --repeat=%d --durability=%s', $profileName, $seed, $repeat, $durability).($linkOrder === 'strict' ? '' : ' --link-order=unordered'),
+            'link_order' => $linkOrder,
+            'durability' => $durability,
             'environment' => $environment['environment'],
             'adapters' => $environment['adapters'],
             'scales' => $scales,
@@ -230,5 +250,18 @@ class BlogBenchmark extends Command
             ],
             'adapters' => $described,
         ];
+    }
+
+    /**
+     * The URI options of a benchmark MongoDB connection: journal=true when the run waits for the journal.
+     *
+     * @param  array<string, mixed>  $options
+     * @return array<string, mixed>
+     */
+    public static function journal(array $options = []): array
+    {
+        unset($options['journal']);
+
+        return config('benchmark.mongodb.journal') ? $options + ['journal' => true] : $options;
     }
 }

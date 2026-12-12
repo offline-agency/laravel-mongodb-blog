@@ -20,6 +20,9 @@ return [
     'mongodb' => [
         'host' => env('BENCH_MONGO_HOST', env('MONGO_HOST', '127.0.0.1')),
         'port' => (int) env('BENCH_MONGO_PORT', env('MONGO_PORT', 27017)),
+        // true: every MongoDB write waits for the journal (j: true), as MySQL's default innodb_flush_log_at_trx_commit=1
+        // waits for the redo log; blog:benchmark --durability=journaled sets it for one run
+        'journal' => (bool) env('BENCH_MONGO_JOURNAL', false),
         // the blog models with laravel-mongo-auto-sync, synchronous
         'autosync_database' => env('BENCH_MONGO_AUTOSYNC_DATABASE', 'blog_bench_autosync'),
         // the blog models with laravel-mongo-auto-sync, background sync on a queue

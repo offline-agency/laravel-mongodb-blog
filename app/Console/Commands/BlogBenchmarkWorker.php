@@ -23,7 +23,8 @@ class BlogBenchmarkWorker extends Command
         {database : the queued AutoSync benchmark database (blog_bench[_suffix])}
         {--sleep=0.01 : seconds between two polls of an empty queue}
         {--max-jobs=0 : stop after this many jobs (0 = no limit)}
-        {--stop-when-empty : stop when the queue is empty}';
+        {--stop-when-empty : stop when the queue is empty}
+        {--journal : MongoDB writes wait for the journal (blog:benchmark --durability=journaled)}';
 
     protected $description = 'Internal: the queue worker started by blog:benchmark';
 
@@ -44,6 +45,9 @@ class BlogBenchmarkWorker extends Command
             'database.connections.mongodb.port' => config('benchmark.mongodb.port'),
             'database.connections.mongodb.dsn' => null,
             'database.connections.mongodb.database' => $database,
+            'database.connections.mongodb.options' => $this->option('journal')
+                ? ['journal' => true] + (array) config('database.connections.mongodb.options')
+                : (array) config('database.connections.mongodb.options'),
             'laravel-mongo-auto-sync.use_background_sync' => true,
             'queue.failed.database' => 'mongodb',
         ]);

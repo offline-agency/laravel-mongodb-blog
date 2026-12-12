@@ -69,11 +69,11 @@ final class Report
             '| Blog commit | '.$env['blog_commit'].' |',
         ];
         if ($p !== []) {
-            $lines[] = sprintf('| Parameters | seed %d, %d warm-up + %d measured samples, %d repetition(s), bulk size %d, batch size %d, worker poll %s s |', $report['seed'], $p['warmup'], $p['samples'], $p['repeat'], $p['bulk_size'], $p['batch_size'], $p['worker_sleep_s']);
+            $lines[] = sprintf('| Parameters | seed %d, %d warm-up + %d measured samples, %d repetition(s), bulk size %d, batch size %d, worker poll %s s, durability %s, link order %s |', $report['seed'], $p['warmup'], $p['samples'], $p['repeat'], $p['bulk_size'], $p['batch_size'], $p['worker_sleep_s'], $report['durability'] ?? 'default', $report['link_order'] ?? 'strict');
         }
         foreach ($adapters as $name) {
             $adapter = $report['adapters'][$name];
-            $lines[] = '| '.self::NAMES[$name]." (`$name`) | {$adapter['description']}; {$adapter['server']} |";
+            $lines[] = '| '.self::NAMES[$name]." (`$name`) | {$adapter['description']}; {$adapter['server']}".self::durability($adapter).' |';
         }
         $lines[] = '';
         $lines[] = 'Latency: wall-clock time of the operation call in PHP, in milliseconds, samples of every repetition pooled. p50 is the median; p95 and p99 are nearest-rank percentiles; the range in brackets is the lowest and highest p50 of the repetitions. Commands: database round trips of one call (MongoDB command events, SQL statements including BEGIN/COMMIT). Every sample was checked for equal results across the implementations and for consistent links in both directions; the run fails otherwise. Method: [docs/benchmarks/README.md](README.md).';
@@ -86,6 +86,15 @@ final class Report
             );
             $lines[] = '';
             $lines[] = sprintf('%d warm-up + %d measured samples per operation and implementation, %d repetition(s); bulk operations touch %d articles, an import writes %d.', $scale['warmup'], $scale['samples'], $scale['repetitions'], $scale['bulk_size'], $scale['batch_size']);
+            if (($scale['link_order']['policy'] ?? 'strict') === 'unordered') {
+                $lost = array_filter($scale['link_order']['order_only_differences']);
+                $lines[] = '';
+                $lines[] = $lost === []
+                    ? 'Link order: checked as unordered (`--link-order=unordered`); no implementation changed the order of an article\'s categories.'
+                    : 'Link order: checked as unordered (`--link-order=unordered`). Reads or stored states that matched only once the order of the categories was ignored: '
+                        .implode(', ', array_map(fn ($name, $count) => self::NAMES[$name]." $count", array_keys($lost), $lost))
+                        .'. Every other field matched exactly; such an implementation does not keep the order the user gave the links.';
+            }
 
             $lines[] = '';
             $lines[] = '### Latency p50 in ms [range of the repetitions], database commands per call';
@@ -211,5 +220,26 @@ final class Report
     private static function number(float|int $n): string
     {
         return rtrim(rtrim(number_format($n, 2, '.', ''), '0'), '.');
+    }
+
+    /**
+     * The durability settings an implementation ran with, as recorded in the environment.
+     *
+     * @param  array<string, mixed>  $adapter
+     */
+    private static function durability(array $adapter): string
+    {
+        if (isset($adapter['durability']) && is_array($adapter['durability'])) {
+            return '; '.implode(', ', array_map(fn ($key, $value) => "$key=".($value ?? 'n/a'), array_keys($adapter['durability']), $adapter['durability']))
+                .(isset($adapter['transaction_isolation']) ? ', '.$adapter['transaction_isolation'] : '');
+        }
+        if (isset($adapter['write_concern'])) {
+            $client = $adapter['client_write_concern'] ?? 'none set';
+
+            return '; '.($adapter['topology'] ?? 'MongoDB').', server default write concern '.(is_array($adapter['write_concern']) ? json_encode($adapter['write_concern']) : $adapter['write_concern'])
+                .', client write concern '.(is_array($client) ? json_encode($client) : $client);
+        }
+
+        return '';
     }
 }

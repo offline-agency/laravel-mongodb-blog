@@ -383,10 +383,20 @@ final class PlainMongoAdapter implements Adapter
 
     public function environment(): array
     {
-        $build = $this->db()->getClient()->selectDatabase('admin')->command(['buildInfo' => 1], self::TYPEMAP)->toArray()[0];
+        $admin = $this->db()->getClient()->selectDatabase('admin');
+        $build = $admin->command(['buildInfo' => 1], self::TYPEMAP)->toArray()[0];
+        $hello = $admin->command(['hello' => 1], self::TYPEMAP)->toArray()[0];
+        try {
+            $writeConcern = $admin->command(['getDefaultRWConcern' => 1], self::TYPEMAP)->toArray()[0]['defaultWriteConcern'] ?? null;
+        } catch (\Throwable) {
+            $writeConcern = null;
+        }
 
         return [
             'server' => 'MongoDB '.$build['version'],
+            'topology' => isset($hello['setName']) ? 'replica set '.$hello['setName'] : 'standalone',
+            'write_concern' => $writeConcern ?? 'implicit server default (the client sets no write concern)',
+            'client_write_concern' => ($clientConcern = $this->db()->getClient()->getWriteConcern())->isDefault() ? 'none set' : array_filter(['w' => $clientConcern->getW(), 'j' => $clientConcern->getJournal()], fn ($v) => $v !== null),
             'database' => $this->databaseName,
             'indexes' => self::indexes(),
         ];

@@ -54,6 +54,14 @@ final class Summary
             'operations' => $operations,
             'plans' => $runs[0]['plans'],
             'storage_after_run' => end($runs)['storage'],
+            'link_order' => [
+                'policy' => $runs[0]['link_order']['policy'] ?? 'strict',
+                // reads and stored states that equalled the expected ones only once the order of the categories was ignored
+                'order_only_differences' => array_map(
+                    fn (string $adapter) => array_sum(array_map(fn (array $run) => $run['link_order']['order_only_differences'][$adapter] ?? 0, $runs)),
+                    array_combine(array_keys($runs[0]['operations'][Runner::OPERATIONS[0]]), array_keys($runs[0]['operations'][Runner::OPERATIONS[0]])),
+                ),
+            ],
         ];
     }
 
