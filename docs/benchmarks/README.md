@@ -1,107 +1,203 @@
 # Benchmark method
 
-`php artisan blog:benchmark` compares three implementations of the same blog on the same generated data:
+`php artisan blog:benchmark` runs the same blog operations, on the same generated data, against five implementations, checks after every sample that they agree, and writes a JSON report with a CSV, a markdown summary and an SVG chart next to it.
 
-- **`mongodb_autosync`**: the blog as it is. `ArticleWriter` calls `storeWithSync`, `updateWithSync` and `destroyWithSync`.
-- **`mongodb_manual`**: the same documents, synchronised with hand-written driver calls.
-- **`mysql`**: normalised tables with an indexed pivot.
+- [What is compared](#the-five-implementations)
+- [Operations](#the-twelve-operations)
+- [Profiles](#profiles)
+- [Data, seed and order](#data-seed-and-order)
+- [What is timed](#what-is-timed-and-what-is-not)
+- [Queued AutoSync](#queued-autosync-response-job-and-consistency)
+- [Correctness checks](#correctness-checks)
+- [Query plans, command counts, memory, storage](#query-plans-command-counts-memory-and-storage)
+- [Durability](#durability)
+- [Safety](#safety)
+- [Reproduce a run](#reproduce-a-run)
+- [Read the files](#read-the-files)
+- [Historical results](#historical-results)
 
-Results:
+## The five implementations
 
-- [blog-benchmark-full.md](blog-benchmark-full.md): the summary of the committed run;
-- [blog-benchmark-full.json](blog-benchmark-full.json): every number, the versions, the server settings and the commit.
+| Report key | Short name | What it is |
+|---|---|---|
+| `mysql` | MySQL | Laravel query builder on normalised InnoDB tables: `articles` (unique `slug`, index `(publication_date, id)`), `categories` (unique `slug`), an `article_category` pivot (primary key `(article_id, category_id)`, index `(category_id, article_id)`, a `position` column that keeps the order the user gave the categories, `ON DELETE CASCADE`) and `comments`. Nothing is copied: reads join, a write touches one row or the pivot. |
+| `mongodb_referenced` | MongoDB refs | mongodb/laravel-mongodb query builder, no package, no copies: an article holds `category_ids` (in the user's order), categories hold nothing. Reads resolve the references with a second query, as MySQL joins its pivot; writes touch one document. The cost of MongoDB itself, without denormalisation. |
+| `mongodb_autosync` | AutoSync sync | The blog as it is: `App\Services\ArticleWriter` and the `Article` / `Category` models with laravel-mongo-auto-sync (`storeWithSync`, `updateWithSync`, `destroyWithSync`), `use_background_sync = false`. Each article embeds `MiniCategory` copies, each category embeds `MiniArticle` copies; the package writes the target copies inside the call. |
+| `mongodb_autosync_queue` | AutoSync queue | The same code with `use_background_sync = true`: the call writes the article and queues one `SyncTargetJob` per relationship with targets on the laravel-mongodb queue driver (`jobs` collection of the same database); a worker process (`blog:benchmark-worker`, started by the command) writes the categories. |
+| `mongodb_manual` | Manual copies | The same documents, copies and indexes as AutoSync, maintained by hand-written driver calls (`$push`, `$pull`, positional and `arrayFilters` updates, one `bulkWrite` for an import). The lower bound of what the copies cost. |
 
-## Data and workload
+The three embedded implementations share their documents, indexes (`App\Support\BlogIndexes`, also created by the blog's migration) and read code (the `HomeController` queries through the Eloquent models): only the writes differ. `tests/Feature/Benchmark/BulkSeedShapeTest.php` checks that a bulk-seeded article and its copies have exactly the field names, order and types `storeWithSync()` writes. `mongodb_referenced` has the same indexes, with `category_ids` in place of `categories.slug.en`.
 
-- **Generation.** One seeded generator (`App\Benchmark\Fixtures`, Mt19937) builds each scale's data and workload. The same `--seed` gives the same run on any machine.
-- **Articles.** 1000 per scale: a 5-word title, 200-character excerpt, 2000-character content, an author and an image. Publication dates fall on 30-minute steps, so ties exist and the secondary sort key (article number) matters.
-- **Scales** (full profile). Category count varies with the links fixed, then links vary with categories fixed:
+The package has no bulk API: an AutoSync import, bulk update and bulk delete call the sync method once per article, as an application using it does.
 
-  | Categories | Links per article | Articles per category |
-  |---:|---:|---:|
-  | 25 | 1 | 40 |
-  | 100 | 1 | 10 |
-  | 25 | 4 | 160 |
-  | 100 | 4 | 40 |
+## The twelve operations
 
-- **Seeding.** Bulk `insertMany` for MongoDB and bulk inserts for MySQL. `tests/Feature/Benchmark/BulkSeedShapeTest.php` checks that a bulk-seeded article, with its copies, has exactly the field names, order and types `storeWithSync()` writes. Both MongoDB databases have the same indexes (`App\Support\BlogIndexes`, also created by the blog's migration).
-- **MySQL schema.** `articles` (unique `slug`, index on `(publication_date, id)`), `categories` (unique `slug`), `article_category` (primary key `(article_id, category_id)`, index `(category_id, article_id)`, a `position` column that keeps the category order, `ON DELETE CASCADE`) and `comments`.
-- **Rename, move and delete targets.** These use disjoint articles, so every operation starts from seeded data.
+| Operation (report key) | Input (from the workload) | MySQL | MongoDB refs | AutoSync (sync and queued) | Manual copies |
+|---|---|---|---|---|---|
+| Article detail (`read_article_detail`) | a slug of a stable article | article row + categories join | article + `find` of its categories | `Article::where('slug.en')->first()` | same as AutoSync |
+| Article by primary key (`read_article_by_id`) | a stable article number | `find(id)` + categories join | `find(_id)` + categories | `Article::find(_id)` | same |
+| Category page, first 10 (`read_category_page`) | a category slug | category row, pivot join (limit 11), the categories of the 10 articles | category, articles on `category_ids` (limit 11), their categories | category by slug + articles on `categories.slug.en`, `publication_date desc, autoincrement_id desc`, `simplePaginate(10)` | same |
+| Date filter, page 3 (`read_filtered_page`) | a window of about 4 pages of articles | `whereBetween`, offset 20, limit 11, categories of the 10 | same on `publication_date`, categories in one query | `whereBetween` + `simplePaginate(10, page: 3)` | same |
+| Create article (`create_article`) | a new article (number and slug assigned on write) | transaction: insert, slug update, pivot insert | counter, `insert` | `ArticleWriter::create()`: number counter, `storeWithSync` | counter, read categories, `insertOne`, one `updateMany $push` |
+| Import a batch (`import_articles`) | `batch_size` articles with their slugs | transaction: one multi-row insert, ids by slug, pivot insert | counter, one `insertMany` | `ArticleWriter::create()` per article | counter, read categories, `insertMany`, one `bulkWrite` of `$push $each` |
+| Rename article (`rename_article`) | a mutable article, new title and slug | one `UPDATE` | one `update` | `ArticleWriter::rename()`: partial `updateWithSync` | `updateOne` + `updateMany` with `arrayFilters` |
+| Move to another category (`reassign_article`) | a mutable article, a linked category, an unlinked one | one pivot `UPDATE` | positional `$set` on `category_ids` | `ArticleWriter::update()` with one category swapped (the edit form) | read target, `findOneAndUpdate`, `$pull` + `$push` |
+| Bulk reschedule (`bulk_update_articles`) | `bulk_size` mutable articles, a new date | one `UPDATE ... WHERE id IN` | one `update` with `whereIn` | partial `updateWithSync` per article (the copies carry the date) | `updateMany` articles + `updateMany` categories with `arrayFilters` |
+| Rename category (`rename_category`) | a category, new name and description | one `UPDATE` | one `update` | partial `updateWithSync` on the category: every linked article gets the new `MiniCategory` | `updateOne` + `updateMany` articles with `arrayFilters` |
+| Delete article (`delete_article`) | a doomed article | one `DELETE` (pivot and comments cascade) | delete article + its comments | `ArticleWriter::delete()`: `destroyWithSync` | `findOneAndDelete`, `updateMany $pull`, comments `deleteMany` |
+| Bulk delete (`bulk_delete_articles`) | `bulk_size` doomed articles | one `DELETE ... WHERE id IN` | `whereIn` delete + comments | `destroyWithSync` per article | read links, `deleteMany`, one `updateMany $pull`, comments |
 
-## Operations
+What the edit form does before a move request (building the payload from the article as displayed) is done in `prepareReassign()`, outside the timed interval.
 
-| Operation | AutoSync | Manual MongoDB | MySQL |
-|---|---|---|---|
-| Article detail | `Article::where('slug.en')->first()` | same | article row + categories join |
-| Category page, first 10 | category by slug + articles on `categories.slug.en`, `publication_date desc, autoincrement_id desc`, `simplePaginate(10)` | same | category row + pivot join (limit 11) + the categories of the 10 articles |
-| Create | `ArticleWriter::create()`: number counter, `storeWithSync` | counter, read categories, insert, one `updateMany $push` | transaction: insert, slug update, pivot insert |
-| Rename | `ArticleWriter::rename()`: partial `updateWithSync` | `updateOne` + `updateMany` with `arrayFilters` | one `UPDATE` |
-| Move to another category | `ArticleWriter::update()` with one category swapped (the edit form) | read target, `findOneAndUpdate` on the article, `$pull` + `$push` | one pivot `UPDATE` |
-| Delete | `ArticleWriter::delete()`: `destroyWithSync` | `findOneAndDelete` + `updateMany $pull` + comments `deleteMany` | one `DELETE` (cascade) |
+## Profiles
 
-What the edit form does before the request is outside the timed interval: building the payload from the article as displayed.
+`--profile` picks a block of `config/benchmark.php`; `--repeat` overrides its repetitions.
 
-## Measurement
+| Profile | Articles | Scales (categories × links per article) | Articles per category | Warm-up + measured samples per operation and implementation | Bulk size | Import batch | Repetitions | Purpose |
+|---|---:|---|---:|---:|---:|---:|---:|---|
+| `ci` | 120 | 6 × 2 | 40 | 1 + 5 | 3 | 3 | 1 | seconds; the CI gate on equivalence, integrity, plans and a valid report |
+| `smoke` | 1 000 | 20 × 2 | 100 | 10 + 100 | 5 | 10 | 5 | a quick local comparison |
+| `medium` | 10 000 | 200 × 2 | 100 | 50 + 1 000 | 5 | 10 | 5 | |
+| `large` | 100 000 | 2 000 × 2 | 100 | 100 + 5 000 | 5 | 10 | 5 | |
+| `full` | 1 000 | 25 × 1, 100 × 1, 25 × 4, 100 × 4 | 40, 10, 160, 40 | 5 + 40 | 2 | 10 | 1 | the fan-out study: categories vary with the links fixed, then links vary |
 
-- **Timing.** `hrtime()` around the single operation call, in PHP, in the same process for all three implementations. Each scale runs 5 warm-up and 40 measured samples per operation and implementation.
-- **Interleaving.** Sample *i* runs on every implementation before sample *i + 1*, starting from a different one each time, so slow drift spreads evenly.
-- **p50 and p95.** p50 is the median. p95 is the nearest-rank percentile: rank ⌈0.95 × n⌉ of the sorted sample. With 40 samples that is the 38th value. `tests/Unit/Benchmark/StatsTest.php` checks both.
-- **Commands.**
-  - MongoDB: driver `CommandStartedEvent`s on the benchmark database (`find`, `update`, `insert`, `delete`, `findAndModify`, `aggregate`…). Server monitoring is not included.
-  - MySQL: one per statement, plus `BEGIN`/`COMMIT`.
+`smoke`, `medium` and `large` keep about 100 article copies per category (categories = articles / 50, 2 links), so they isolate the effect of the collection size. The large profile needs `BENCH_MEMORY_LIMIT` (default `4G`).
+
+## Data, seed and order
+
+- **One generator.** `App\Benchmark\Fixtures` builds each scale's categories, articles and workload from `--seed` (default 42) with Mt19937, on a stream of its own per scale (`seed × 1 000 003 + categories × 101 + links`): the same seed and profile give the same data and inputs on any machine, whatever ran before. `tests/Unit/Benchmark/FixturesTest.php` checks it.
+- **Articles.** A 5-word title, a 200-character excerpt, 2 000 characters of content, an author, an image from `public/images/blog`. Publication dates fall on 30-minute steps over the 100 days before 2026-11-01, so ties exist and the secondary sort key (the article number) matters. Every implementation receives the same numbers (`autoincrement_id`, the SQL primary key) and slugs.
+- **Disjoint pools**, so the operations can run in any order: *stable* articles are only read (detail and primary-key reads always find what they ask for), *mutable* ones are renamed, moved and rescheduled (several times; the runner tracks their expected state), *doomed* ones are deleted once each, alone or in bulk. Moves are generated in order against the categories each article holds at that point.
+- **Seeding** is outside the timed run: bulk `insertMany` for MongoDB (the documents `storeWithSync` writes), multi-row inserts and `ANALYZE TABLE` for MySQL. Each implementation drops and recreates its own database at the start of every repetition.
+- **Order.** `App\Benchmark\Runner` shuffles the twelve operations per repetition (Mt19937 seeded with `seed × 7919 + repetition`; the order is in `operation_order`). Inside an operation, sample *i* runs on every implementation before sample *i + 1*, in an implementation order shuffled per sample, so cache warm-up and background flushes spread evenly. `tests/Unit/Benchmark/RunnerTest.php` checks the interleaving and that the same seed gives the same order.
+- **Warm-up.** The first `warmup` samples of every operation and implementation run and are verified like the others, and are not kept. They also absorb the reconnection when the shared `mongodb` connection switches database.
+- **Repetitions.** Each repetition seeds again and runs everything again. Percentiles pool the samples of all repetitions; the p50 of each repetition is kept (`p50_by_repetition_ms`) to show how much runs differ.
+
+## What is timed and what is not
+
+Timed, with `hrtime()`, in the benchmark's PHP process: the single operation call, nothing else.
+
+Not timed:
+
+- `activate()` (pointing the shared connection and the package configuration at the implementation's database), `prepareReassign()` (the edit form), `startCounting()` / `takeCounts()`;
+- `settle()`: waiting for the queued jobs of AutoSync queue (reported separately, below);
+- the equivalence, state and integrity checks, `explain`, the storage statistics, seeding and setup.
+
+Each sample also records the database commands of the call, the PHP peak heap growth during the call (`memory_reset_peak_usage()` before it), and, for the queued implementation, its jobs.
+
+Latency figures in the report: p50 is the median; p95 and p99 are nearest-rank percentiles (rank ⌈p × n⌉ of the sorted sample); the standard deviation is the sample one (n − 1); operations per second are 1000 / mean, the throughput of one client issuing the operation back to back. `tests/Unit/Benchmark/StatsTest.php` checks them. **No threshold is applied to any timing**, in CI or elsewhere: timings depend on the machine.
+
+## Queued AutoSync: response, job and consistency
+
+Three different times, and only the first is a response time:
+
+1. **Response** (`p50_ms`, …): the timed call, which writes the article and dispatches the jobs.
+2. **Job** (`queued.job`): the run time of the jobs that call queued, measured in the worker around `handle()` (monotonic clock) and written by the worker into `benchmark_job_timings`.
+3. **Consistency** (`queued.consistency`): from just before the call until the worker finished the last of its jobs (wall clock, `microtime`; both processes run on the same machine). Only then are the stored states checked, as for every other implementation. It includes the worker's poll interval on an empty queue (`BENCH_WORKER_SLEEP`, default 0.01 s) and the command's own poll (200 µs).
+
+`jobs_per_call_p50` / `_max` count the `SyncTargetJob`s dispatched per call. A synchronous implementation is consistent when its call returns (its `consistency_ms` equals its latency). A job that fails, a worker that stops, or jobs still pending after `BENCH_QUEUE_TIMEOUT` (default 60 s) fail the run. After a run the queue database holds no pending job, failed job or unread timing (`tests/Feature/Benchmark/BenchmarkCommandTest.php`).
 
 ## Correctness checks
 
-These run outside the timed interval. Any failure stops the run with a non-zero exit code, and no report is written.
+All of them run outside the timed interval; any failure stops the run with exit code 1 and no report is written.
 
-1. Read results must be identical across the three implementations: ids, titles, category slugs and names, order, and whether there is a next page.
-2. After each write, every implementation must hold the expected article: existence, title, slug and the ordered list of categories. Each linked category must hold exactly one up-to-date copy, and no other category may hold one. In MySQL the second check is satisfied by construction.
-3. Integrity of the whole data set, after seeding and after the run: no missing target, no stale or duplicate copy, no orphan copy, no dangling pivot row.
-4. At the end, every article of the scale is compared once more on every implementation.
+1. **Equal reads.** Every read result must be identical to the first implementation's (MySQL): ids, titles, slugs, dates, category slugs and names, their order, and whether there is a next page. A read that returns nothing fails too.
+2. **Expected state after every write.** For every article the write touched, on every implementation: existence, title, slug, publication date, the ordered list of categories, and the copies: each linked category holds exactly one up-to-date copy, no other category holds one. For a category rename: the new name, and no article holding a stale copy. In MySQL and MongoDB refs the copy checks are satisfied by construction.
+3. **Integrity of the whole data set**, after seeding and after the run: no link to a missing document or row, no stale, duplicate or orphan copy, no dangling pivot row.
+4. **Final pass.** Every article a write touched, and a seeded sample of 200 others, are checked once more on every implementation, and every category.
+5. **Link order.** By default (`--link-order=strict`) the order of an article's categories is part of every comparison. `--link-order=unordered` accepts a read or state that differs only in that order and counts it per implementation (`link_order.order_only_differences`, and a "Link order" paragraph in the summary), so a release that loses the order can still be measured without hiding it. Any other difference still fails.
 
-`tests/Unit/Benchmark/RunnerTest.php` feeds the runner implementations that disagree on purpose (a different read, a copy not renamed, a copy left behind) and expects the run to fail. The CI job `Benchmark smoke` runs the smoke profile on every push and pull request.
+`tests/Unit/Benchmark/RunnerTest.php` runs the runner on in-memory implementations that disagree on purpose (a different read, a missing read, a copy not renamed, a copy left in the old category, a wrong value written, a category copy not renamed, a lost link order, broken integrity, a full scan) and expects each run to abort. `tests/Feature/Benchmark/AdapterIntegrityTest.php` breaks real documents and expects the integrity check to name each problem.
+
+## Query plans, command counts, memory and storage
+
+- **Plans.** Before the timed samples, each read of the first workload input is explained on every implementation: `explain` with `executionStats` for MongoDB (indexes of the winning plan, `COLLSCAN`, documents examined and returned), `EXPLAIN` for MySQL (keys, `type = ALL`, estimated rows). A plan that scans a whole collection or table fails the run. The report keeps the indexes and the examined count (`plans`).
+- **Commands.** MongoDB: the driver's `CommandStartedEvent`s on the implementation's database (`find`, `insert`, `update`, `delete`, `findAndModify`, `aggregate`, `getMore`…; server monitoring is not a command). For AutoSync queue this includes the insert into `jobs`, not the worker's commands. MySQL: one per statement, plus `begin` / `commit` / `rollback`. The report gives the p50 and maximum per call and the average per call by command type.
+- **Memory.** PHP peak heap growth during the call (p50 and maximum, KiB): the client-side cost, e.g. hydrating embedded copies.
+- **Storage after the run.** MongoDB: `dbStats` `dataSize` and `indexSize` (uncompressed data size, not the compressed `storageSize` on disk). MySQL: `information_schema.TABLES` `data_length` and `index_length` after `ANALYZE TABLE` (InnoDB page-based estimates). Compare sizes within one engine; across engines they measure different things.
+
+## Durability
+
+The report records what each server ran with (`adapters.<name>`), and the summary prints it in the implementation rows.
+
+Values measured in the pinned compose stack (mongo 8.0.40, mysql 8.4.13, default configuration):
+
+- **MySQL 8.4.13**, InnoDB: `innodb_flush_log_at_trx_commit = 1` and `sync_binlog = 1` with `log_bin = ON`: every commit is written and flushed to the redo log and the binary log before it returns. `innodb_doublewrite = ON`, `innodb_flush_method = O_DIRECT`, `REPEATABLE-READ`, `innodb_buffer_pool_size` 128 MiB (the image default).
+- **MongoDB 8.0.40**, WiredTiger, **standalone** (no replica set). `getDefaultRWConcern` is not supported on a standalone server, so the report says `not reported (getDefaultRWConcern unavailable)`; the client sets no write concern (`client_write_concern: none set`). A write is acknowledged by the one server once applied, without waiting for the journal, which WiredTiger flushes every 100 ms (`journalCommitInterval = 100`). On a replica set the implicit default would be `w: "majority"`; the report records `topology` and the server default when available.
+
+So by default **durability is not equal**: a MySQL commit waits for an fsync, a MongoDB write does not, which flatters MongoDB writes. To compare like with like, run with **`--durability=journaled`** (or `BENCH_MONGO_JOURNAL=true`): every MongoDB connection of the run, the worker's included, gets `journal=true`, so each write waits for the journal (`j: true`), as a MySQL commit waits for the redo log. The report records `durability` and each implementation's `client_write_concern` (`{"j": true}`).
+
+Both servers and PHP run on one machine in the reference setup: there is no network latency, which flatters designs with more round trips (each AutoSync round trip would pay it again over a network). Under Docker Desktop the servers' fsync goes through a virtual machine; compare implementations within a run, not absolute numbers across machines.
 
 ## Safety
 
-The command validates every target before it connects:
+The command validates every target before it connects, seeds or drops anything:
 
-- names must match `blog_bench[_suffix]`;
+- every name (four MongoDB databases, one MySQL database) must match `blog_bench[_suffix]` (`/^blog_bench(_[a-z0-9]+)*$/`);
 - the demo database (`MONGO_DATABASE`), `blog` and `blog_testing` are refused;
-- the two MongoDB targets must be different databases.
+- the MongoDB targets must be four different databases.
 
-Just before dropping, it checks once more that the open connection points at the validated name. `tests/Unit/Benchmark/TargetsTest.php` and `tests/Feature/Benchmark/BenchmarkCommandTest.php` cover the refusals.
+Just before dropping, each implementation checks once more that its open connection points at the validated name. The worker refuses any database that is not a benchmark name or is the demo database. The command never drops or writes any other database, and leaves its own in place after the run for inspection. `tests/Unit/Benchmark/TargetsTest.php`, `tests/Feature/Benchmark/BenchmarkCommandTest.php` (with a sentinel database and the test database checked after a full run) and `tests/Feature/Benchmark/QueuedAutoSyncTest.php` cover the refusals.
 
-## Reading the results
+Configuration (`.env`, see `.env.example`): `BENCH_MONGO_HOST`, `BENCH_MONGO_PORT`, `BENCH_MONGO_AUTOSYNC_DATABASE` (default `blog_bench_autosync`), `BENCH_MONGO_QUEUE_DATABASE` (`blog_bench_queue`), `BENCH_MONGO_MANUAL_DATABASE` (`blog_bench_manual`), `BENCH_MONGO_PLAIN_DATABASE` (`blog_bench_plain`), `BENCH_MONGO_JOURNAL` (`false`), `BENCH_MYSQL_HOST`, `BENCH_MYSQL_PORT`, `BENCH_MYSQL_DATABASE` (`blog_bench`), `BENCH_MYSQL_USERNAME`, `BENCH_MYSQL_PASSWORD`, `BENCH_WORKER_SLEEP` (0.01 s), `BENCH_QUEUE_TIMEOUT` (60 s), `BENCH_MEMORY_LIMIT` (`4G`), `BENCH_HOST_DESCRIPTION`.
 
-The numbers below come from the committed run (seed 42, commit 251101a). The range in brackets spans three repeated runs on the same machine.
+## Reproduce a run
 
-**Reads favour the embedded model.** The article page needs one query in MongoDB and two in MySQL. MongoDB is about twice as fast at every scale (p50 0.6–0.8 ms against 1.5–1.8 ms). The category page is closer. It reads the category document too, and at 25 categories × 4 links each category embeds 160 article copies, content included. Then MySQL wins (3.0 ms against 6.1–6.3 ms).
+The pinned versions: `compose.yaml` runs `mongo:8.0.40` and `mysql:8.4.13`, the `Dockerfile` builds on `php:8.6.0-cli` (assets on `node:24.24.0-alpine`); the CI services use the same database images. `composer.lock` pins the PHP packages; each report records the PHP, ext-mongodb and package versions with their commit references, and the blog commit (marked when the tree had uncommitted changes).
 
-**Write cost grows with links and with the size of the target documents.**
+1. Start the databases (empty volumes give the default configuration measured above):
 
-| | AutoSync | Manual MongoDB | MySQL |
-|---|---|---|---|
-| Round trips for a move, 1 link → 4 links | 18 → 39 | always 4 | always 1 |
-| Move at 100 categories, 1 link → 4 links | 12.2 → 40.5 ms [8.5–12.8 → 36.9–40.5] | 1.9 → 2.1 ms | 1.7 → 1.6 ms |
-| Move at 25 categories × 4 links | 99.3 ms [88.8–99.3] | 3.2 ms | 1.7 ms |
+   ```bash
+   docker compose --profile benchmark up -d mongo mysql
+   ```
 
-- **AutoSync.** The package reads each target category in full and updates it with up to three atomic operations (`$pull`, `$push`, `$set`). The writer adds one fresh read of the article, and one read of its comments on a full update. With the same 39 round trips, the move costs 99 ms at 25 categories × 4 links but 40 ms at 100 × 4: the category documents are four times larger.
-- **Manual MongoDB.** The hand-written code reaches the same documents in a constant 2–4 round trips (positional and `arrayFilters` updates on all targets at once).
-- **MySQL.** It changes one row.
+2. Run the benchmark, either with PHP on the host (`.env` from `.env.example`, `BENCH_*_HOST=127.0.0.1`):
 
-**Trade-off.**
+   ```bash
+   BENCH_HOST_DESCRIPTION="Apple M4 Pro, 14 cores, 24 GB, macOS 15.4.1" \
+     php artisan blog:benchmark --profile=medium --seed=42 --output=storage/benchmarks/medium.json
+   ```
 
-- **What you gain.** Embedding both directions turns every page of the blog into a single-collection read.
-- **What you pay.** Every write pays once per linked document. With AutoSync 4.0 (`develop`, 2f7ce7a), each additional link adds roughly 3 ms (delete) to 9 ms (move) at 100 categories. Targeted hand-written updates add under 0.2 ms per link.
-- **Mitigations.**
-  - Keep the copies small: `MiniArticle` currently copies the full `content`, which no category page displays.
-  - Move target writes off the request with `MONGO_AUTO_SYNC_BACKGROUND_SYNC=true`.
-  - Write the hot paths by hand where the link count is high.
+   or in the pinned PHP image, writing the files to the host:
 
-## Caveats
+   ```bash
+   docker compose --profile benchmark run --rm \
+     -e BENCH_HOST_DESCRIPTION="Apple M4 Pro, 14 cores, 24 GB, macOS 15.4.1" \
+     -v "$PWD/storage/benchmarks:/var/www/html/storage/benchmarks" \
+     app php artisan blog:benchmark --profile=medium --seed=42 --output=storage/benchmarks/medium.json
+   ```
 
-- **Durability is not equal.** MySQL runs with `innodb_flush_log_at_trx_commit=1` and `sync_binlog=1`: every commit is flushed to disk. MongoDB runs as a standalone server with the implicit default write concern, and writes are acknowledged before the journal flush. The comparison flatters MongoDB writes.
-- **One machine.** Both servers run in Docker on the same laptop as PHP: an Apple M4 Pro, 14 cores, 24 GB, macOS 15.4. There is no network latency, which flatters designs with more round trips. Over a network, each AutoSync round trip costs the network latency again.
-- **Run-to-run variation.** The laptop was not idle (load average 17–24, mostly Spotlight indexing). Three repeated runs differed by up to 50% in absolute times, while the ratios between implementations and the round-trip counts stayed the same. A first run under heavier load was 3–5× slower across all three implementations, so it was discarded. Compare implementations within one run, not across machines or runs.
-- **No opcode cache.** PHP 8.6.0 CLI without OPcache or Xdebug. The framework overhead is the same for the two MongoDB implementations, since the manual reads also go through Eloquent.
-- **Version measured.** The package under test is the `develop` branch of laravel-mongo-auto-sync (commit 2f7ce7a). Its target writes are atomic and use `whereIn`. Older releases behaved differently.
+   The container runs as `www-data` (uid 33): on a Linux host, make `storage/benchmarks` writable for it first. Its entrypoint installs the demo into the demo database (`blog`) before the command runs; the benchmark only touches its `blog_bench*` databases.
+
+   Add `--durability=journaled` for the journaled comparison, `--repeat=N` to change the repetitions. The command line the report was made with is in its `command` field. PHP inside a container only sees the virtual machine, so declare the real machine with `BENCH_HOST_DESCRIPTION`. Run on an idle machine, without Xdebug (the report records OPcache and Xdebug).
+
+3. Rebuild the tables and the chart from a JSON report alone (a published one, or after changing the renderers):
+
+   ```bash
+   php artisan blog:benchmark-report storage/benchmarks/medium.json --output=/tmp/rebuilt
+   ```
+
+   It writes `medium.csv`, `medium.md` and `medium.svg` (next to the JSON without `--output`) and refuses anything that is not a schema-2 report. The files are byte for byte the ones the run wrote: the CI job compares them with `cmp`.
+
+`storage/benchmarks/` is ignored by git; copy a report into `docs/benchmarks/` to publish it, with its four files.
+
+In CI, the `Benchmark smoke` job runs `--profile=ci --seed=42` on every push and pull request, checks with `jq` that the report has schema 2, status `passed`, 0 errors and 0 timeouts, the five implementations, the twelve operations and no full scan, rebuilds the files with `blog:benchmark-report`, and uploads the JSON, CSV, markdown and SVG as the `benchmark-ci` artifact. It checks no timing.
+
+## Read the files
+
+A run writes four files with the same base name.
+
+- **`<name>.json`** (schema 2), every number:
+  - top level: `schema`, `profile`, `seed`, `generated_at`, `duration_s`, `status`, `errors`, `timeouts`, `command`, `durability`, `link_order`;
+  - `environment`: PHP, ext-mongodb, OPcache, Xdebug, memory limit, `packages` (version and commit reference), `blog_commit`, `hardware` (what PHP sees), `host` (`BENCH_HOST_DESCRIPTION`), `parameters` (articles, scales, warm-up, samples, bulk and batch size, repetitions, worker poll, queue timeout);
+  - `adapters.<name>`: description, server version, durability settings, database, indexes;
+  - `scales[]`: size, `repetitions`, `operation_order` per repetition, `operations.<operation>.<implementation>` (`samples`, `p50_ms`, `p95_ms`, `p99_ms`, `mean_ms`, `stddev_ms`, `min_ms`, `max_ms`, `total_ms`, `ops_per_s`, `p50_by_repetition_ms`, `memory`, `db_commands`, and `queued` for the queued writes), `plans`, `storage_after_run`, `link_order`.
+- **`<name>.csv`**: one row per scale, operation and implementation, with the columns of `App\Benchmark\Report::CSV_COLUMNS`; the queued columns are empty for reads and synchronous implementations.
+- **`<name>.md`**: the summary: environment, then per scale the p50 with the range of the repetitions and the commands per call, p95 / p99, mean ± standard deviation and operations per second, the queued response / job / consistency table, the differences of the p50 between neighbouring implementations (AutoSync − manual copies: the package; manual copies − MongoDB refs: maintaining the copies; MongoDB refs − MySQL: the database), memory, sizes, query plans, and the commands per call by type.
+- **`<name>.svg`**: per scale and operation, a dot at each implementation's p50 with a line to its p95, on a logarithmic millisecond axis; a hollow triangle at the queued implementation's p50 time to consistency. Each implementation has its own colour and marker shape; hovering a mark shows its values. Numbers are written with a dot whatever the locale (`tests/Unit/Benchmark/ChartsTest.php`).
+
+Compare implementations within one run. The differences that do not depend on the machine are the command counts, the plans and the sizes; timings are relative.
+
+## Historical results
+
+[blog-benchmark-full.md](blog-benchmark-full.md) and [blog-benchmark-full.json](blog-benchmark-full.json) are **historical**: the full profile run of **2026-11-29** with the earlier harness (three implementations, `mongodb_autosync`, `mongodb_manual`, `mysql`, and six operations), measuring laravel-mongo-auto-sync **`dev-develop` at commit 2f7ce7a**, on PHP 8.6.0, MongoDB 8.0.38 and MySQL 8.4.13 on an Apple M4 Pro. They are **not results of laravel-mongo-auto-sync v4.1** and not comparable with reports of this harness (different operations, checks and durability reporting). They are kept unchanged as the record of that run.
