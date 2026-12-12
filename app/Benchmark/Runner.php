@@ -200,7 +200,7 @@ final class Runner
                 if (! $this->matches($name, $output, $reference)) {
                     throw new RuntimeException(sprintf(
                         "%s #%d: %s differs from %s\n%s\n%s",
-                        $operation, $i, $name, array_key_first($outputs),
+                        $operation, $i, $name, $this->adapters[0]->name(),
                         json_encode($output), json_encode($reference),
                     ));
                 }
