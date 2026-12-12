@@ -2,7 +2,7 @@
 # (log in with test@test.com / demo). See "Run with Docker" in the README.
 
 # 1. Front end: Vite builds Bootstrap 5.3 and Livewire's assets into public/build
-FROM node:24-alpine AS assets
+FROM node:24.24.0-alpine AS assets
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -11,8 +11,8 @@ COPY resources ./resources
 COPY public ./public
 RUN npm run build
 
-# 2. PHP 8.6 with mbstring (Laravel, Termwind) and the MongoDB extension (installed with PIE, the PHP Foundation's extension installer)
-FROM php:8.6-cli AS app
+# 2. PHP 8.6.0 (the exact image tag, so a rebuild runs the PHP the benchmark reports name) with mbstring (Laravel, Termwind) and the MongoDB extension (installed with PIE, the PHP Foundation's extension installer)
+FROM php:8.6.0-cli AS app
 COPY --from=ghcr.io/php/pie:bin /pie /usr/local/bin/pie
 COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
 RUN apt-get update \
