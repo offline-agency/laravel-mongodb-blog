@@ -13,10 +13,15 @@ final class RunEnvironment
     /**
      * @param  Closure(string): string  $git  runs "git <args>" in the repository, '' on failure
      */
-    public static function commit(Closure $git): string
+    public static function commit(Closure $git, ?string $declared = null): string
     {
-        $commit = $git('rev-parse HEAD') ?: 'unknown';
-        if ($commit !== 'unknown' && $git('status --porcelain --untracked-files=no') !== '') {
+        // git cannot read the repository (a worktree mounted in a container): the commit the runner declares
+        $fallback = $declared !== null && $declared !== '' ? $declared.' (declared by BENCH_BLOG_COMMIT)' : 'unknown';
+        $commit = $git('rev-parse HEAD');
+        if ($commit === '') {
+            return $fallback;
+        }
+        if ($git('status --porcelain --untracked-files=no') !== '') {
             $commit .= ' (with uncommitted changes)';
         }
 

@@ -229,7 +229,7 @@ class BlogBenchmark extends Command
                 'xdebug' => extension_loaded('xdebug') ? ini_get('xdebug.mode') : 'not loaded',
                 'memory_limit' => ini_get('memory_limit'),
                 'packages' => $packages,
-                'blog_commit' => RunEnvironment::commit($git),
+                'blog_commit' => RunEnvironment::commit($git, (string) config('benchmark.blog_commit')),
                 'hardware' => RunEnvironment::hardware(
                     PHP_OS_FAMILY,
                     fn (string $command) => trim((string) @shell_exec($command.' 2>/dev/null')),

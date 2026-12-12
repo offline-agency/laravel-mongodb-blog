@@ -47,6 +47,9 @@ return [
     // the machine behind Docker, recorded in the report: "Apple M4 Pro, 14 cores, 24 GB, macOS 15.4.1"
     'host_description' => env('BENCH_HOST_DESCRIPTION'),
 
+    // the commit of this repository, recorded when git cannot read it (a worktree mounted in a container)
+    'blog_commit' => env('BENCH_BLOG_COMMIT'),
+
     // the data set of the large profile does not fit in PHP's default 128 MB
     'memory_limit' => env('BENCH_MEMORY_LIMIT', '4G'),
 

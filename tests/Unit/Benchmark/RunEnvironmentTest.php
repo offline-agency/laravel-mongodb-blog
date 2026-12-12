@@ -15,6 +15,9 @@ class RunEnvironmentTest extends TestCase
         $this->assertSame('abc123', RunEnvironment::commit($clean));
         $this->assertSame('abc123 (with uncommitted changes)', RunEnvironment::commit($dirty));
         $this->assertSame('unknown', RunEnvironment::commit(fn () => ''));
+        $this->assertSame('unknown', RunEnvironment::commit(fn () => '', ''));
+        $this->assertSame('c912919 (declared by BENCH_BLOG_COMMIT)', RunEnvironment::commit(fn () => '', 'c912919'));
+        $this->assertSame('abc123', RunEnvironment::commit($clean, 'c912919'));
     }
 
     public function test_macos_hardware_is_read_from_sysctl(): void
