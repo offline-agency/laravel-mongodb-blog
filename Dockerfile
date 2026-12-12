@@ -17,7 +17,7 @@ COPY --from=ghcr.io/php/pie:bin /pie /usr/local/bin/pie
 COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git unzip libssl-dev pkg-config libonig-dev \
-    && pie install mongodb/mongodb-extension \
+    && pie install mongodb/mongodb-extension:2.5.10 \
     && docker-php-ext-install mbstring pdo_mysql \
     && apt-get purge -y --auto-remove libssl-dev pkg-config libonig-dev \
     && apt-get install -y --no-install-recommends libonig5 \
