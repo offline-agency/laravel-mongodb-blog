@@ -56,4 +56,11 @@ class RunEnvironmentTest extends TestCase
         $this->assertSame(0, $hardware['cores']);
         $this->assertSame(0.0, $hardware['memory_gb']);
     }
+
+    public function test_the_host_behind_docker_is_what_the_caller_declares(): void
+    {
+        $this->assertSame('Apple M4 Pro, 14 cores, 24 GB, macOS 15.4.1', RunEnvironment::host('  Apple M4 Pro, 14 cores, 24 GB, macOS 15.4.1 '));
+        $this->assertSame('not declared (the hardware line is what PHP sees)', RunEnvironment::host(null));
+        $this->assertSame('not declared (the hardware line is what PHP sees)', RunEnvironment::host('   '));
+    }
 }
