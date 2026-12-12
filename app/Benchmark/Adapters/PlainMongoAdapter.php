@@ -395,7 +395,7 @@ final class PlainMongoAdapter implements Adapter
         return [
             'server' => 'MongoDB '.$build['version'],
             'topology' => isset($hello['setName']) ? 'replica set '.$hello['setName'] : 'standalone',
-            'write_concern' => $writeConcern ?? 'implicit server default (the client sets no write concern)',
+            'write_concern' => $writeConcern ?? 'not reported (getDefaultRWConcern unavailable)',
             'client_write_concern' => ($clientConcern = $this->db()->getClient()->getWriteConcern())->isDefault() ? 'none set' : array_filter(['w' => $clientConcern->getW(), 'j' => $clientConcern->getJournal()], fn ($v) => $v !== null),
             'database' => $this->databaseName,
             'indexes' => self::indexes(),

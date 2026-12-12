@@ -424,7 +424,7 @@ abstract class MongoAdapter implements Adapter
         return [
             'server' => 'MongoDB '.$build['version'],
             'topology' => isset($hello['setName']) ? 'replica set '.$hello['setName'] : 'standalone',
-            'write_concern' => $writeConcern ?? 'implicit server default (the client sets no write concern)',
+            'write_concern' => $writeConcern ?? 'not reported (getDefaultRWConcern unavailable)',
             'client_write_concern' => ($clientConcern = DB::connection($this->connection)->getClient()->getWriteConcern())->isDefault() ? 'none set' : array_filter(['w' => $clientConcern->getW(), 'j' => $clientConcern->getJournal()], fn ($v) => $v !== null),
             'read_preference' => 'primary',
             'database' => $this->databaseName,
