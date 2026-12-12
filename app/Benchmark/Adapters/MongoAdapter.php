@@ -110,9 +110,10 @@ abstract class MongoAdapter implements Adapter
             'slug' => ['en' => $article['slug']],
             'author' => $article['author'],
             'media_path' => $article['media_path'],
+            // laravel-mongo-auto-sync 4.1 saves the document once, relationships included, then the timestamps
+            'categories' => $miniCategories,
             'updated_at' => $now,
             'created_at' => $now,
-            'categories' => $miniCategories,
         ];
     }
 

@@ -40,7 +40,7 @@ Clone it, run it, inspect the stored documents from the admin, and benchmark the
 
 With Docker you need none of these: the image brings PHP 8.6 with its extensions and the built front end, and `compose.yaml` adds MongoDB and MySQL.
 
-`offline-agency/laravel-mongo-auto-sync` 4.0 is not on Packagist yet. `composer.json` installs it from the package's `develop` branch ([PR #40](https://github.com/offline-agency/laravel-mongo-auto-sync/pull/40)) as `dev-develop as 4.0.0`, through a `vcs` repository.
+`offline-agency/laravel-mongo-auto-sync` is installed from Packagist (`^4.1`). Version 4.1 needs `ext-mongodb` 2.5.10 or later and Laravel 13.46 or later.
 
 ## Quick start
 
