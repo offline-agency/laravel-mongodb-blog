@@ -182,75 +182,100 @@ abstract class MongoAdapter implements Adapter
     }
 
     // ---- reads: the HomeController queries --------------------------------------------------
+    //
+    // Through the laravel-mongodb query builder, as the MongoDB refs and MySQL implementations read: the article
+    // detail reads the whole document (as they read the whole row), the pages read only the fields they show.
+    // The same access layer everywhere, so a difference between the implementations comes from the data model,
+    // not from Eloquent hydration.
+
+    private function articles(): \MongoDB\Laravel\Query\Builder
+    {
+        /** @var \MongoDB\Laravel\Query\Builder */
+        return DB::connection($this->connection)->table('articles');
+    }
 
     public function readArticleDetail(string $slug): ?array
     {
-        return self::detail(Article::on($this->connection)->where('slug.en', $slug)->first());
+        return self::detail($this->articles()->where('slug.en', $slug)->first());
     }
 
     public function readArticleById(int $id): ?array
     {
-        return self::detail(Article::on($this->connection)->find($this->articleIds[$id]));
+        return self::detail($this->articles()->where('_id', new ObjectId($this->articleIds[$id]))->first());
     }
 
     /**
+     * @param  array<string, mixed>|object|null  $article
      * @return array<string, mixed>|null
      */
-    private static function detail(?Article $article): ?array
+    private static function detail(array|object|null $article): ?array
     {
         if ($article === null) {
             return null;
         }
+        $article = (array) $article;
 
         return [
-            'id' => (int) $article->autoincrement_id,
-            'title' => getTranslatedContent($article->title),
-            'slug' => getTranslatedContent($article->slug),
-            'author' => $article->author,
-            'publication_date' => $article->publication_date->toDateTimeString(),
-            'categories' => $article->categories->map(fn ($mini) => [
-                'slug' => getTranslatedContent($mini->slug),
-                'name' => getTranslatedContent($mini->name),
-            ])->values()->all(),
+            'id' => (int) $article['autoincrement_id'],
+            'title' => $article['title']['en'],
+            'slug' => $article['slug']['en'],
+            'author' => $article['author'],
+            'publication_date' => self::date($article['publication_date']),
+            'categories' => array_map(fn (array $mini) => [
+                'slug' => $mini['slug']['en'],
+                'name' => $mini['name']['en'],
+            ], array_values($article['categories'] ?? [])),
         ];
     }
 
     public function readCategoryPage(string $slug): array
     {
-        $category = Category::on($this->connection)->where('slug.en', $slug)->first();
-        $page = Article::on($this->connection)->where('categories.slug.en', $slug)
+        $category = DB::connection($this->connection)->table('categories')->where('slug.en', $slug)->first(['name']);
+        $rows = $this->articles()->where('categories.slug.en', $slug)
             ->orderBy('publication_date', 'desc')
             ->orderBy('autoincrement_id', 'desc')
-            ->simplePaginate(Fixtures::PAGE_SIZE, page: 1);
+            ->limit(Fixtures::PAGE_SIZE + 1)
+            ->get(['autoincrement_id', 'title', 'categories.slug'])->map(fn ($row) => (array) $row)->all();
 
         return [
-            'category' => $category ? getTranslatedContent($category->name) : null,
-            'articles' => collect($page->items())->map(fn (Article $article) => [
-                'id' => (int) $article->autoincrement_id,
-                'title' => getTranslatedContent($article->title),
-                'categories' => $article->categories->map(fn ($mini) => getTranslatedContent($mini->slug))->values()->all(),
-            ])->all(),
-            'has_more' => $page->hasMorePages(),
+            'category' => $category === null ? null : ((array) $category)['name']['en'],
+            ...self::page($rows, false),
         ];
     }
 
     public function readFilteredPage(array $query): array
     {
-        $page = Article::on($this->connection)
+        $rows = $this->articles()
             ->whereBetween('publication_date', [CarbonImmutable::parse($query['from'], 'UTC'), CarbonImmutable::parse($query['to'], 'UTC')])
             ->orderBy('publication_date', 'desc')
             ->orderBy('autoincrement_id', 'desc')
-            ->simplePaginate(Fixtures::PAGE_SIZE, page: $query['page']);
+            ->skip(($query['page'] - 1) * Fixtures::PAGE_SIZE)
+            ->limit(Fixtures::PAGE_SIZE + 1)
+            ->get(['autoincrement_id', 'title', 'publication_date', 'categories.slug'])->map(fn ($row) => (array) $row)->all();
 
+        return self::page($rows, true);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $rows  up to one more than a page: the extra row only tells whether a next page exists
+     * @return array{articles: list<array<string, mixed>>, has_more: bool}
+     */
+    private static function page(array $rows, bool $withDate): array
+    {
         return [
-            'articles' => collect($page->items())->map(fn (Article $article) => [
-                'id' => (int) $article->autoincrement_id,
-                'title' => getTranslatedContent($article->title),
-                'publication_date' => $article->publication_date->toDateTimeString(),
-                'categories' => $article->categories->map(fn ($mini) => getTranslatedContent($mini->slug))->values()->all(),
-            ])->all(),
-            'has_more' => $page->hasMorePages(),
+            'articles' => array_map(fn (array $row) => [
+                'id' => (int) $row['autoincrement_id'],
+                'title' => $row['title']['en'],
+                ...($withDate ? ['publication_date' => self::date($row['publication_date'])] : []),
+                'categories' => array_map(fn (array $mini) => $mini['slug']['en'], array_values($row['categories'] ?? [])),
+            ], array_slice($rows, 0, Fixtures::PAGE_SIZE)),
+            'has_more' => count($rows) > Fixtures::PAGE_SIZE,
         ];
+    }
+
+    private static function date(mixed $date): string
+    {
+        return CarbonImmutable::instance($date instanceof UTCDateTime ? $date->toDateTime() : $date)->utc()->toDateTimeString();
     }
 
     // ---- verification (never timed) ---------------------------------------------------------
