@@ -47,6 +47,7 @@ class AdapterIntegrityTest extends TestCase
         $this->assertSame([], $mysql->integrity());
         $this->assertNull($mongo->readArticleDetail('no-such-article'));
         $this->assertNull($mysql->readArticleDetail('no-such-article'));
+        $this->assertSame(['category' => null, 'articles' => []], $mongo->readCategoryDetail('no-such-category'));
     }
 
     public function test_every_kind_of_broken_link_is_reported(): void

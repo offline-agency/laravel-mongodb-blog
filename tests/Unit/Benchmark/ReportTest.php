@@ -15,7 +15,7 @@ class ReportTest extends TestCase
         $lines = explode("\n", rtrim(Report::csv($report), "\n"));
 
         $this->assertSame(implode(',', Report::CSV_COLUMNS), $lines[0]);
-        $this->assertCount(1 + 2 * 12 * 5, $lines);
+        $this->assertCount(1 + 2 * 14 * 5, $lines);
         $rows = array_map(fn (string $line) => array_combine(Report::CSV_COLUMNS, str_getcsv($line, escape: '')), array_slice($lines, 1));
 
         $queuedWrite = array_values(array_filter($rows, fn ($r) => $r['scale'] === 'a60-c6-l2' && $r['operation'] === 'rename_article' && $r['implementation'] === 'mongodb_autosync_queue'))[0];

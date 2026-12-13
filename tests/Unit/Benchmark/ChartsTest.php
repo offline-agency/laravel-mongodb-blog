@@ -42,9 +42,9 @@ class ChartsTest extends TestCase
         $svg = Charts::latency($report);
         $xpath = $this->parse($svg);
 
-        // 2 scales x 12 operations x 5 implementations, plus the hollow consistency marker of the queued writes
-        $this->assertSame(2 * 12 * 5 + 2 * 8, $xpath->query('//s:g')->length);
-        $this->assertSame(2 * 12 * 5, $xpath->query('//s:g/s:line')->length);
+        // 2 scales x 14 operations x 5 implementations, plus the hollow consistency marker of the queued writes
+        $this->assertSame(2 * 14 * 5 + 2 * 8, $xpath->query('//s:g')->length);
+        $this->assertSame(2 * 14 * 5, $xpath->query('//s:g/s:line')->length);
         foreach (Charts::LABELS as $label) {
             $this->assertSame(2, $xpath->query('//s:text[.="'.$label.'"]')->length, $label);
         }
@@ -73,8 +73,8 @@ class ChartsTest extends TestCase
 
         $xpath = $this->parse(Charts::latency($report));
 
-        $this->assertSame(2 * 12 * 5 - 1, $xpath->query('//s:g/s:line')->length);
-        $this->assertCount(12, Runner::OPERATIONS);
+        $this->assertSame(2 * 14 * 5 - 1, $xpath->query('//s:g/s:line')->length);
+        $this->assertCount(14, Runner::OPERATIONS);
     }
 
     public function test_every_number_in_the_markup_uses_a_dot(): void

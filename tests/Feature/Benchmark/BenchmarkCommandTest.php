@@ -136,7 +136,7 @@ class BenchmarkCommandTest extends TestCase
     }
 
     /**
-     * The ci profile against MongoDB and MySQL: five implementations, twelve operations, the equivalence and
+     * The ci profile against MongoDB and MySQL: five implementations, fourteen operations, the equivalence and
      * integrity checks, the four files; then nothing is left in the queue and no other database was touched.
      */
     public function test_the_ci_profile_runs_every_implementation_and_touches_only_its_own_databases(): void
@@ -218,7 +218,7 @@ class BenchmarkCommandTest extends TestCase
             $this->assertFileExists("$this->directory/ci.$extension");
         }
         $this->assertStringContainsString('| Operation |', (string) file_get_contents("$this->directory/ci.md"));
-        $this->assertCount(1 + 12 * 5, file("$this->directory/ci.csv"));
+        $this->assertCount(1 + 14 * 5, file("$this->directory/ci.csv"));
 
         // the files rebuilt from the JSON alone are byte for byte the ones the run wrote
         $this->artisan('blog:benchmark-report', ['json' => $output, '--output' => $this->directory.'/rebuilt/nested'])->assertExitCode(0);

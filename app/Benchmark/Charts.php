@@ -25,6 +25,8 @@ final class Charts
         'read_article_by_id' => 'Article by primary key',
         'read_category_page' => 'Category page, first 10',
         'read_filtered_page' => 'Date filter, page 3',
+        'read_article_list' => 'Article list, first 10',
+        'read_category_detail' => 'Category detail, all its articles',
         'create_article' => 'Create article',
         'import_articles' => 'Import a batch',
         'rename_article' => 'Rename article',

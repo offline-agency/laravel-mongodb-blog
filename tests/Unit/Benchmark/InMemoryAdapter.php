@@ -25,6 +25,9 @@ final class InMemoryAdapter implements Adapter
     /** @var array<string, string> category slug => name */
     private array $categories = [];
 
+    /** @var array<string, string> category slug => description */
+    private array $descriptions = [];
+
     /** @var array<string, int> category slug => articles holding an outdated copy of it */
     private array $staleCategories = [];
 
@@ -59,10 +62,11 @@ final class InMemoryAdapter implements Adapter
     public function setUp(Fixtures $fixtures): void
     {
         $this->setUps++;
-        $this->articles = $this->copies = $this->categories = $this->staleCategories = [];
+        $this->articles = $this->copies = $this->categories = $this->descriptions = $this->staleCategories = [];
         foreach ($fixtures->categories as $category) {
             $this->copies[$category['slug']] = [];
             $this->categories[$category['slug']] = $category['name'];
+            $this->descriptions[$category['slug']] = $category['description'];
             $this->staleCategories[$category['slug']] = 0;
         }
         foreach ($fixtures->articles as $article) {
@@ -195,6 +199,40 @@ final class InMemoryAdapter implements Adapter
         ];
     }
 
+    public function readArticleList(int $page): array
+    {
+        $this->timed('read_article_list');
+        $ids = $this->newestFirst(array_keys($this->articles));
+        $offset = ($page - 1) * Fixtures::PAGE_SIZE;
+
+        return [
+            'articles' => array_map(fn (int $id) => [
+                'id' => $id,
+                'title' => $this->articles[$id]['title'],
+                'publication_date' => $this->articles[$id]['publication_date'],
+                'categories' => $this->articles[$id]['categories'],
+            ], array_slice($ids, $offset, Fixtures::PAGE_SIZE)),
+            'has_more' => count($ids) > $offset + Fixtures::PAGE_SIZE,
+        ];
+    }
+
+    public function readCategoryDetail(string $slug): array
+    {
+        $this->timed('read_category_detail');
+        if (! isset($this->categories[$slug])) {
+            return ['category' => null, 'articles' => []];
+        }
+
+        return [
+            'category' => ['name' => $this->categories[$slug], 'description' => $this->descriptions[$slug]],
+            'articles' => array_map(fn (int $id) => [
+                'id' => $id,
+                'title' => $this->articles[$id]['title'],
+                'publication_date' => $this->articles[$id]['publication_date'],
+            ], $this->newestFirst(array_keys($this->copies[$slug]))),
+        ];
+    }
+
     // ---- writes --------------------------------------------------------------------------------
 
     public function createArticle(array $article): void
@@ -256,6 +294,7 @@ final class InMemoryAdapter implements Adapter
     {
         $this->timed('rename_category', true);
         $this->categories[$rename['slug']] = $rename['name'];
+        $this->descriptions[$rename['slug']] = $rename['description'];
         if ($this->fault === 'stale-category') {
             $this->staleCategories[$rename['slug']] = count($this->copies[$rename['slug']]);
         }

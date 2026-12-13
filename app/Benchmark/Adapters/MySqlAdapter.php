@@ -277,6 +277,51 @@ final class MySqlAdapter implements Adapter
         ];
     }
 
+    public function readArticleList(int $page): array
+    {
+        $rows = $this->db()->table('articles')
+            ->orderByDesc('publication_date')
+            ->orderByDesc('id')
+            ->offset(($page - 1) * Fixtures::PAGE_SIZE)
+            ->limit(Fixtures::PAGE_SIZE + 1)
+            ->get(['id', 'title', 'publication_date']);
+        $page = $rows->take(Fixtures::PAGE_SIZE);
+        $links = $this->categorySlugsOf($page->pluck('id')->all());
+
+        return [
+            'articles' => $page->map(fn ($row) => [
+                'id' => (int) $row->id,
+                'title' => $row->title,
+                'publication_date' => $row->publication_date,
+                'categories' => $links[$row->id] ?? [],
+            ])->values()->all(),
+            'has_more' => $rows->count() > Fixtures::PAGE_SIZE,
+        ];
+    }
+
+    /**
+     * Two statements: the category row, then its articles through the pivot.
+     */
+    public function readCategoryDetail(string $slug): array
+    {
+        $category = $this->db()->table('categories')->where('slug', $slug)->first(['id', 'name', 'description']);
+        if ($category === null) {
+            return ['category' => null, 'articles' => []];
+        }
+
+        return [
+            'category' => ['name' => $category->name, 'description' => $category->description],
+            'articles' => $this->db()->table('article_category')
+                ->join('articles', 'articles.id', '=', 'article_category.article_id')
+                ->where('article_category.category_id', $category->id)
+                ->orderByDesc('articles.publication_date')
+                ->orderByDesc('articles.id')
+                ->get(['articles.id', 'articles.title', 'articles.publication_date'])
+                ->map(fn ($row) => ['id' => (int) $row->id, 'title' => $row->title, 'publication_date' => $row->publication_date])
+                ->values()->all(),
+        ];
+    }
+
     /**
      * @param  list<int>  $ids
      * @return array<int, list<string>> article id => category slugs in the user's order
@@ -432,6 +477,14 @@ final class MySqlAdapter implements Adapter
                 ->whereBetween('publication_date', [$input['from'], $input['to']])
                 ->orderByDesc('publication_date')->orderByDesc('id')
                 ->offset(($input['page'] - 1) * Fixtures::PAGE_SIZE)->limit(Fixtures::PAGE_SIZE + 1),
+            'read_article_list' => $this->db()->table('articles')
+                ->orderByDesc('publication_date')->orderByDesc('id')
+                ->offset(($input - 1) * Fixtures::PAGE_SIZE)->limit(Fixtures::PAGE_SIZE + 1),
+            // the second statement, the one that grows with the category
+            'read_category_detail' => $this->db()->table('article_category')
+                ->join('articles', 'articles.id', '=', 'article_category.article_id')
+                ->where('article_category.category_id', $this->categoryIds[$input])
+                ->orderByDesc('articles.publication_date')->orderByDesc('articles.id'),
         };
         $rows = collect($this->db()->select('EXPLAIN '.$query->toSql(), $query->getBindings()));
 

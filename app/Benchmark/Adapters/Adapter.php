@@ -46,6 +46,21 @@ interface Adapter
      */
     public function readFilteredPage(array $query): array;
 
+    /**
+     * The home page: every article, newest first, page `page` of Fixtures::PAGE_SIZE.
+     *
+     * @return array{articles: list<array{id: int, title: string, publication_date: string, categories: list<string>}>, has_more: bool}
+     */
+    public function readArticleList(int $page): array;
+
+    /**
+     * A category read from its own side, as the screens that start from the category show it: its name,
+     * its description and every article that links to it, newest first.
+     *
+     * @return array{category: array{name: string, description: string}|null, articles: list<array{id: int, title: string, publication_date: string}>}
+     */
+    public function readCategoryDetail(string $slug): array;
+
     /** @param array<string, mixed> $article */
     public function createArticle(array $article): void;
 

@@ -190,6 +190,8 @@ final class Fixtures
 
                 return ['from' => $this->date($end), 'to' => $this->date($end - $windowSteps), 'page' => self::FILTERED_PAGE];
             }, $runs),
+            'read_article_list' => array_map(fn () => 1, $runs),
+            'read_category_detail' => array_map(fn () => $this->pick($allSlugs), $runs),
             'create_article' => array_map(fn () => self::withoutId($this->makeArticle(0)), $runs),
             'import_articles' => array_map(fn (int $run) => array_map(function (int $k) use ($run) {
                 $article = self::withoutId($this->makeArticle(0));

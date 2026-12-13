@@ -3,7 +3,7 @@
 `php artisan blog:benchmark` runs the same blog operations, on the same generated data, against five implementations, checks after every sample that they agree, and writes a JSON report with a CSV, a markdown summary and an SVG chart next to it.
 
 - [What is compared](#the-five-implementations)
-- [Operations](#the-twelve-operations)
+- [Operations](#the-fourteen-operations)
 - [Profiles](#profiles)
 - [Data, seed and order](#data-seed-and-order)
 - [What is timed](#what-is-timed-and-what-is-not)
@@ -30,7 +30,7 @@ The three embedded implementations share their documents, indexes (`App\Support\
 
 The package has no bulk API: an AutoSync import, bulk update and bulk delete call the sync method once per article, as an application using it does.
 
-## The twelve operations
+## The fourteen operations
 
 | Operation (report key) | Input (from the workload) | MySQL | MongoDB refs | AutoSync (sync and queued) | Manual copies |
 |---|---|---|---|---|---|
@@ -38,6 +38,8 @@ The package has no bulk API: an AutoSync import, bulk update and bulk delete cal
 | Article by primary key (`read_article_by_id`) | a stable article number | `find(id)` + categories join | `find(_id)` + categories | `Article::find(_id)` | same |
 | Category page, first 10 (`read_category_page`) | a category slug | category row, pivot join (limit 11), the categories of the 10 articles | category, articles on `category_ids` (limit 11), their categories | category by slug + articles on `categories.slug.en`, `publication_date desc, autoincrement_id desc`, `simplePaginate(10)` | same |
 | Date filter, page 3 (`read_filtered_page`) | a window of about 4 pages of articles | `whereBetween`, offset 20, limit 11, categories of the 10 | same on `publication_date`, categories in one query | `whereBetween` + `simplePaginate(10, page: 3)` | same |
+| Article list, first 10 (`read_article_list`) | page 1 (the home page) | `orderByDesc(publication_date, id)`, limit 11, categories of the 10 | same on `publication_date`, categories in one query | `orderBy(publication_date desc, autoincrement_id desc)` + `simplePaginate(10)` | same |
+| Category detail, all its articles (`read_category_detail`) | a category slug | category row + pivot join of every linked article, newest first | category + articles on `category_ids`, newest first | one read of the category document: its MiniArticle copies (`Category.articles`), sorted newest first in PHP | same |
 | Create article (`create_article`) | a new article (number and slug assigned on write) | transaction: insert, slug update, pivot insert | counter, `insert` | `ArticleWriter::create()`: number counter, `storeWithSync` | counter, read categories, `insertOne`, one `updateMany $push` |
 | Import a batch (`import_articles`) | `batch_size` articles with their slugs | transaction: one multi-row insert, ids by slug, pivot insert | counter, one `insertMany` | `ArticleWriter::create()` per article | counter, read categories, `insertMany`, one `bulkWrite` of `$push $each` |
 | Rename article (`rename_article`) | a mutable article, new title and slug | one `UPDATE` | one `update` | `ArticleWriter::rename()`: partial `updateWithSync` | `updateOne` + `updateMany` with `arrayFilters` |
@@ -69,7 +71,7 @@ What the edit form does before a move request (building the payload from the art
 - **Articles.** A 5-word title, a 200-character excerpt, 2 000 characters of content, an author, an image from `public/images/blog`. Publication dates fall on 30-minute steps over the 100 days before 2026-11-01, so ties exist and the secondary sort key (the article number) matters. Every implementation receives the same numbers (`autoincrement_id`, the SQL primary key) and slugs.
 - **Disjoint pools**, so the operations can run in any order: *stable* articles are only read (detail and primary-key reads always find what they ask for), *mutable* ones are renamed, moved and rescheduled (several times; the runner tracks their expected state), *doomed* ones are deleted once each, alone or in bulk. Moves are generated in order against the categories each article holds at that point.
 - **Seeding** is outside the timed run: bulk `insertMany` for MongoDB (the documents `storeWithSync` writes), multi-row inserts and `ANALYZE TABLE` for MySQL. Each implementation drops and recreates its own database at the start of every repetition.
-- **Order.** `App\Benchmark\Runner` shuffles the twelve operations per repetition (Mt19937 seeded with `seed × 7919 + repetition`; the order is in `operation_order`). Inside an operation, sample *i* runs on every implementation before sample *i + 1*, in an implementation order shuffled per sample, so cache warm-up and background flushes spread evenly. `tests/Unit/Benchmark/RunnerTest.php` checks the interleaving and that the same seed gives the same order.
+- **Order.** `App\Benchmark\Runner` shuffles the fourteen operations per repetition (Mt19937 seeded with `seed × 7919 + repetition`; the order is in `operation_order`). Inside an operation, sample *i* runs on every implementation before sample *i + 1*, in an implementation order shuffled per sample, so cache warm-up and background flushes spread evenly. `tests/Unit/Benchmark/RunnerTest.php` checks the interleaving and that the same seed gives the same order.
 - **Warm-up.** The first `warmup` samples of every operation and implementation run and are verified like the others, and are not kept. They also absorb the reconnection when the shared `mongodb` connection switches database.
 - **Repetitions.** Each repetition seeds again and runs everything again. Percentiles pool the samples of all repetitions; the p50 of each repetition is kept (`p50_by_repetition_ms`) to show how much runs differ.
 
@@ -181,7 +183,7 @@ The pinned versions: `compose.yaml` runs `mongo:8.0.40` and `mysql:8.4.13`, the 
 
 `storage/benchmarks/` is ignored by git; copy a report into `docs/benchmarks/` to publish it, with its four files.
 
-In CI, the `Benchmark smoke` job runs `--profile=ci --seed=42` on every push and pull request, checks with `jq` that the report has schema 2, status `passed`, 0 errors and 0 timeouts, the five implementations, the twelve operations and no full scan, rebuilds the files with `blog:benchmark-report`, and uploads the JSON, CSV, markdown and SVG as the `benchmark-ci` artifact. It checks no timing.
+In CI, the `Benchmark smoke` job runs `--profile=ci --seed=42` on every push and pull request, checks with `jq` that the report has schema 2, status `passed`, 0 errors and 0 timeouts, the five implementations, the fourteen operations and no full scan, rebuilds the files with `blog:benchmark-report`, and uploads the JSON, CSV, markdown and SVG as the `benchmark-ci` artifact. It checks no timing.
 
 ## Read the files
 

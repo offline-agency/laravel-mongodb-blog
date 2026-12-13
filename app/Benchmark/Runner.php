@@ -28,6 +28,8 @@ final class Runner
         'read_article_by_id',
         'read_category_page',
         'read_filtered_page',
+        'read_article_list',
+        'read_category_detail',
         'create_article',
         'import_articles',
         'rename_article',
@@ -38,7 +40,7 @@ final class Runner
         'bulk_delete_articles',
     ];
 
-    public const READS = ['read_article_detail', 'read_article_by_id', 'read_category_page', 'read_filtered_page'];
+    public const READS = ['read_article_detail', 'read_article_by_id', 'read_category_page', 'read_filtered_page', 'read_article_list', 'read_category_detail'];
 
     /** Untouched articles re-checked on every adapter at the end, besides every touched one. */
     private const FINAL_SAMPLE = 200;
@@ -173,6 +175,8 @@ final class Runner
             'read_article_by_id' => $adapter->readArticleById($input),
             'read_category_page' => $adapter->readCategoryPage($input),
             'read_filtered_page' => $adapter->readFilteredPage($input),
+            'read_article_list' => $adapter->readArticleList($input),
+            'read_category_detail' => $adapter->readCategoryDetail($input),
             'create_article' => $adapter->createArticle($input),
             'import_articles' => $adapter->importArticles($input),
             'rename_article' => $adapter->renameArticle($input),
@@ -192,7 +196,7 @@ final class Runner
         if (in_array($operation, self::READS, true)) {
             // the first implementation of the list is the reference, whatever order the samples ran in
             $reference = $outputs[$this->adapters[0]->name()];
-            $empty = $reference === null || ($operation === 'read_category_page' && $reference['articles'] === []);
+            $empty = $reference === null || (in_array($operation, ['read_category_page', 'read_article_list', 'read_category_detail'], true) && $reference['articles'] === []);
             if ($empty) {
                 throw new RuntimeException("$operation #$i returned nothing for ".json_encode($input));
             }

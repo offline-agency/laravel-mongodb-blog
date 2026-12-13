@@ -158,7 +158,7 @@ jobs:
             and .errors == 0
             and .timeouts == 0
             and (.adapters | keys | sort == ["mongodb_autosync", "mongodb_autosync_queue", "mongodb_manual", "mongodb_referenced", "mysql"])
-            and ([.scales[].operations | keys[]] | unique | length == 12)
+            and ([.scales[].operations | keys[]] | unique | length == 14)
             and ([.scales[].operations[] | keys | length == 5] | all)
             and ([.scales[].operations[][] | .samples > 0] | all)
             and ([.scales[].plans[][] | .full_scan == false] | all)' storage/benchmarks/ci.json

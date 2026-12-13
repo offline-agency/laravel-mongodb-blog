@@ -228,6 +228,45 @@ final class PlainMongoAdapter implements Adapter
         return $this->page($rows, true);
     }
 
+    public function readArticleList(int $page): array
+    {
+        $rows = $this->table('articles')
+            ->orderBy('publication_date', 'desc')
+            ->orderBy('autoincrement_id', 'desc')
+            ->skip(($page - 1) * Fixtures::PAGE_SIZE)
+            ->limit(Fixtures::PAGE_SIZE + 1)
+            ->get(['autoincrement_id', 'title', 'publication_date', 'category_ids'])->map(fn ($row) => (array) $row)->all();
+
+        return $this->page($rows, true);
+    }
+
+    /**
+     * Two queries: the category, then the articles that reference it.
+     */
+    public function readCategoryDetail(string $slug): array
+    {
+        $category = $this->table('categories')->where('slug.en', $slug)->first(['_id', 'name', 'description']);
+        if ($category === null) {
+            return ['category' => null, 'articles' => []];
+        }
+        $category = (array) $category;
+        $articles = $this->table('articles')
+            ->where('category_ids', new ObjectId((string) $category['id']))
+            ->orderBy('publication_date', 'desc')
+            ->orderBy('autoincrement_id', 'desc')
+            ->get(['autoincrement_id', 'title', 'publication_date'])
+            ->map(fn ($row) => [
+                'id' => (int) ((array) $row)['autoincrement_id'],
+                'title' => ((array) $row)['title']['en'],
+                'publication_date' => self::date(((array) $row)['publication_date']),
+            ])->values()->all();
+
+        return [
+            'category' => ['name' => $category['name']['en'], 'description' => $category['description']['en']],
+            'articles' => $articles,
+        ];
+    }
+
     /**
      * One page of article rows, with their category slugs read in one query.
      *
@@ -369,6 +408,9 @@ final class PlainMongoAdapter implements Adapter
                 '$gte' => new UTCDateTime(CarbonImmutable::parse($input['from'], 'UTC')),
                 '$lte' => new UTCDateTime(CarbonImmutable::parse($input['to'], 'UTC')),
             ]], ['sort' => $order, 'skip' => ($input['page'] - 1) * Fixtures::PAGE_SIZE, 'limit' => Fixtures::PAGE_SIZE + 1]],
+            'read_article_list' => [[], ['sort' => $order, 'skip' => ($input - 1) * Fixtures::PAGE_SIZE, 'limit' => Fixtures::PAGE_SIZE + 1]],
+            // the second query, the one that grows with the category
+            'read_category_detail' => [['category_ids' => new ObjectId($this->categoryIds[$input])], ['sort' => $order]],
         };
 
         return MongoExplain::run($this->database(), 'articles', $filter, $options);

@@ -48,7 +48,7 @@ class RunnerTest extends TestCase
         $this->assertSame(['data_bytes' => 6600, 'index_bytes' => 660], $run['storage']['a']);
         // activated before every timed call and every check, never set up twice
         $this->assertSame(1, $a->setUps);
-        $this->assertGreaterThan(12 * 6, $a->activations);
+        $this->assertGreaterThan(14 * 6, $a->activations);
     }
 
     public function test_the_same_seed_and_repetition_give_the_same_order_of_operations_and_implementations(): void
@@ -62,7 +62,7 @@ class RunnerTest extends TestCase
         };
 
         $this->assertSame($order(42, 1), $order(42, 1));
-        // another repetition shuffles again (12! orders of the operations: these differ for seed 42)
+        // another repetition shuffles again (14! orders of the operations: these differ for seed 42)
         $this->assertNotSame($order(42, 1)[0], $order(42, 2)[0]);
         $this->assertNotSame($order(42, 1)[1], $order(42, 2)[1]);
         $this->assertNotSame($order(42, 1)[1], $order(43, 1)[1]);
@@ -77,7 +77,7 @@ class RunnerTest extends TestCase
 
         $calls = $log->getArrayCopy();
         // warm-up + measured samples, every operation, every implementation
-        $this->assertCount(12 * 6 * 3, $calls);
+        $this->assertCount(14 * 6 * 3, $calls);
         $firsts = [];
         foreach (array_chunk($calls, 3) as $k => $round) {
             $operations = array_unique(array_map(fn (string $call) => explode(':', $call)[0], $round));
@@ -173,7 +173,7 @@ class RunnerTest extends TestCase
         }))->run($this->fixtures());
 
         $this->assertSame('scale a60-c6-l2, repetition 1: seeding 60 articles, 6 categories, 2 link(s) per article', $lines[0]);
-        $this->assertSame(array_map(fn (string $operation) => "  $operation", $run['operation_order']), array_slice($lines, 1, 12));
+        $this->assertSame(array_map(fn (string $operation) => "  $operation", $run['operation_order']), array_slice($lines, 1, 14));
         $this->assertSame('  checking the touched articles and a sample of the others on every adapter', end($lines));
     }
 }

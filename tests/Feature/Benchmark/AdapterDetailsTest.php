@@ -112,6 +112,7 @@ class AdapterDetailsTest extends TestCase
         $this->assertNull($adapter->readArticleDetail('no-such-article'));
         $this->assertNull($adapter->readArticleById(999_999));
         $this->assertSame(['category' => null, 'articles' => [], 'has_more' => false], $adapter->readCategoryPage('no-such-category'));
+        $this->assertSame(['category' => null, 'articles' => []], $adapter->readCategoryDetail('no-such-category'));
         $this->assertSame(['articles' => [], 'has_more' => false], $adapter->readFilteredPage(self::NOTHING_PUBLISHED));
         $this->assertSame(['exists' => false, 'title' => null, 'slug' => null, 'publication_date' => null, 'categories' => [], 'copies' => []], $adapter->state(999_999));
         $this->assertSame(['name' => null, 'stale_copies' => 0], $adapter->categoryState('no-such-category'));
@@ -173,6 +174,7 @@ class AdapterDetailsTest extends TestCase
 
         $this->assertNull($adapter->readArticleDetail('no-such-article'));
         $this->assertSame(['category' => null, 'articles' => [], 'has_more' => false], $adapter->readCategoryPage('no-such-category'));
+        $this->assertSame(['category' => null, 'articles' => []], $adapter->readCategoryDetail('no-such-category'));
         $this->assertSame(['articles' => [], 'has_more' => false], $adapter->readFilteredPage(self::NOTHING_PUBLISHED));
         $this->assertFalse($adapter->state(999_999)['exists']);
         $this->assertSame(['name' => null, 'stale_copies' => 0], $adapter->categoryState('no-such-category'));

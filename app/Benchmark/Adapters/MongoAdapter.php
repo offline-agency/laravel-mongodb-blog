@@ -256,6 +256,43 @@ abstract class MongoAdapter implements Adapter
         return self::page($rows, true);
     }
 
+    public function readArticleList(int $page): array
+    {
+        $rows = $this->articles()
+            ->orderBy('publication_date', 'desc')
+            ->orderBy('autoincrement_id', 'desc')
+            ->skip(($page - 1) * Fixtures::PAGE_SIZE)
+            ->limit(Fixtures::PAGE_SIZE + 1)
+            ->get(['autoincrement_id', 'title', 'publication_date', 'categories.slug'])->map(fn ($row) => (array) $row)->all();
+
+        return self::page($rows, true);
+    }
+
+    /**
+     * One query: the category document holds a MiniArticle copy of every article that links to it.
+     */
+    public function readCategoryDetail(string $slug): array
+    {
+        $category = DB::connection($this->connection)->table('categories')->where('slug.en', $slug)
+            ->first(['name', 'description', 'articles.autoincrement_id', 'articles.title', 'articles.publication_date']);
+        if ($category === null) {
+            return ['category' => null, 'articles' => []];
+        }
+        $category = (array) $category;
+        $articles = array_map(fn (array $mini) => [
+            'id' => (int) $mini['autoincrement_id'],
+            'title' => $mini['title']['en'],
+            'publication_date' => self::date($mini['publication_date']),
+        ], array_values($category['articles'] ?? []));
+        // the copies are kept in link order: the screen shows them newest first
+        usort($articles, fn (array $a, array $b) => [$b['publication_date'], $b['id']] <=> [$a['publication_date'], $a['id']]);
+
+        return [
+            'category' => ['name' => $category['name']['en'], 'description' => $category['description']['en']],
+            'articles' => $articles,
+        ];
+    }
+
     /**
      * @param  list<array<string, mixed>>  $rows  up to one more than a page: the extra row only tells whether a next page exists
      * @return array{articles: list<array<string, mixed>>, has_more: bool}
@@ -416,6 +453,8 @@ abstract class MongoAdapter implements Adapter
                 '$gte' => new UTCDateTime(CarbonImmutable::parse($input['from'], 'UTC')),
                 '$lte' => new UTCDateTime(CarbonImmutable::parse($input['to'], 'UTC')),
             ]], ['sort' => $order, 'skip' => ($input['page'] - 1) * Fixtures::PAGE_SIZE, 'limit' => Fixtures::PAGE_SIZE + 1]],
+            'read_article_list' => ['articles', [], ['sort' => $order, 'skip' => ($input - 1) * Fixtures::PAGE_SIZE, 'limit' => Fixtures::PAGE_SIZE + 1]],
+            'read_category_detail' => ['categories', ['slug.en' => $input], ['limit' => 1]],
         };
     }
 
