@@ -1,0 +1,115 @@
+# The published benchmark: every profile on a GitHub-hosted runner, one profile per job.
+#
+# Runs on a push to a bench/official-* branch (or by hand once the workflow is on the default branch).
+# The package version is the one composer.lock pins; the databases are the images compose.yaml pins.
+# Every job uploads its JSON, CSV, markdown and SVG; nothing is committed by the workflow.
+name: Official benchmark
+
+on:
+  push:
+    branches: ['bench/official-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: official-benchmark-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  profile:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    # the limit of a GitHub-hosted job
+    timeout-minutes: 360
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: smoke
+            args: --profile=smoke
+          - name: smoke-journaled
+            args: --profile=smoke --durability=journaled
+          - name: full
+            args: --profile=full
+          - name: medium
+            args: --profile=medium
+          - name: large
+            args: --profile=large --repeat=1
+
+    services:
+      mongo:
+        image: mongo:8.0.40
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok'"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      mysql:
+        image: mysql:8.4.13
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
+          MYSQL_DATABASE: blog_bench
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+
+    env:
+      # dedicated databases (config/benchmark.php); the command refuses any other name
+      BENCH_MONGO_HOST: 127.0.0.1
+      BENCH_MONGO_PORT: 27017
+      BENCH_MONGO_AUTOSYNC_DATABASE: blog_bench_autosync
+      BENCH_MONGO_QUEUE_DATABASE: blog_bench_queue
+      BENCH_MONGO_MANUAL_DATABASE: blog_bench_manual
+      BENCH_MONGO_PLAIN_DATABASE: blog_bench_plain
+      BENCH_MYSQL_HOST: 127.0.0.1
+      BENCH_MYSQL_PORT: 3306
+      BENCH_MYSQL_DATABASE: blog_bench
+      BENCH_BLOG_COMMIT: ${{ github.sha }}
+      BENCH_HOST_DESCRIPTION: GitHub Actions ubuntu-latest hosted runner (shared virtual machine; one profile per runner)
+
+    steps:
+      - name: Free disk space for the large data set
+        if: matrix.name == 'large'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.5'
+          extensions: mongodb-2.5.10, pdo_mysql
+          ini-values: memory_limit=-1
+          coverage: none
+      - name: Install PHP dependencies (composer.lock)
+        run: composer install --no-interaction --no-progress --prefer-dist
+      - name: Prepare .env
+        run: cp .env.example .env && php artisan key:generate
+      - name: The package is the locked release
+        run: composer show offline-agency/laravel-mongo-auto-sync | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Run the ${{ matrix.name }} profile
+        run: php artisan blog:benchmark ${{ matrix.args }} --seed=42 --link-order=unordered --output=storage/benchmarks/official/${{ matrix.name }}.json
+      - name: Check the report
+        run: |
+          jq -e '.status == "passed" and .errors == 0 and .timeouts == 0
+            and ([.scales[].operations | keys[]] | unique | length == 14)
+            and ([.scales[].plans[][] | .full_scan == false] | all)' storage/benchmarks/official/${{ matrix.name }}.json
+          cat storage/benchmarks/official/${{ matrix.name }}.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Resources at the end
+        if: always()
+        run: |
+          free -h; df -h /; nproc
+          docker stats --no-stream
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: benchmark-official-${{ matrix.name }}
+          path: storage/benchmarks/official/
+          if-no-files-found: warn
+          retention-days: 90
