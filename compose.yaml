@@ -11,6 +11,9 @@
 #
 #   docker compose --profile benchmark run --rm app php artisan blog:benchmark --profile=smoke
 #
+# The database images are pinned to the patch release the committed benchmark reports were measured on
+# (mongo 8.0.40, mysql 8.4.13): change them together with docs/benchmarks/README.md.
+#
 # Ports are published on the loopback interface only. Change them with APP_PORT, MONGO_PORT_HOST and MYSQL_PORT_HOST.
 services:
   app:
@@ -23,6 +26,8 @@ services:
       MONGO_HOST: mongo
       BENCH_MONGO_HOST: mongo
       BENCH_MYSQL_HOST: mysql
+      # the machine behind Docker, recorded in the benchmark report
+      BENCH_HOST_DESCRIPTION: ${BENCH_HOST_DESCRIPTION:-}
       # Livewire sends parallel requests: let artisan serve answer them
       PHP_CLI_SERVER_WORKERS: "4"
     depends_on:
@@ -30,7 +35,7 @@ services:
         condition: service_healthy
 
   mongo:
-    image: mongo:8.0
+    image: mongo:8.0.40
     ports:
       - "127.0.0.1:${MONGO_PORT_HOST:-27017}:27017"
     volumes:
@@ -42,7 +47,7 @@ services:
       retries: 20
 
   mysql:
-    image: mysql:8.4
+    image: mysql:8.4.13
     profiles: ["benchmark"]
     environment:
       MYSQL_ALLOW_EMPTY_PASSWORD: "yes"

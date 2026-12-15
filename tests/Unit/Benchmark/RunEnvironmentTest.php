@@ -15,6 +15,9 @@ class RunEnvironmentTest extends TestCase
         $this->assertSame('abc123', RunEnvironment::commit($clean));
         $this->assertSame('abc123 (with uncommitted changes)', RunEnvironment::commit($dirty));
         $this->assertSame('unknown', RunEnvironment::commit(fn () => ''));
+        $this->assertSame('unknown', RunEnvironment::commit(fn () => '', ''));
+        $this->assertSame('c912919 (declared by BENCH_BLOG_COMMIT)', RunEnvironment::commit(fn () => '', 'c912919'));
+        $this->assertSame('abc123', RunEnvironment::commit($clean, 'c912919'));
     }
 
     public function test_macos_hardware_is_read_from_sysctl(): void
@@ -55,5 +58,12 @@ class RunEnvironmentTest extends TestCase
         $this->assertSame(php_uname('m') ?: 'unknown', $hardware['cpu']);
         $this->assertSame(0, $hardware['cores']);
         $this->assertSame(0.0, $hardware['memory_gb']);
+    }
+
+    public function test_the_host_behind_docker_is_what_the_caller_declares(): void
+    {
+        $this->assertSame('Apple M4 Pro, 14 cores, 24 GB, macOS 15.4.1', RunEnvironment::host('  Apple M4 Pro, 14 cores, 24 GB, macOS 15.4.1 '));
+        $this->assertSame('not declared (the hardware line is what PHP sees)', RunEnvironment::host(null));
+        $this->assertSame('not declared (the hardware line is what PHP sees)', RunEnvironment::host('   '));
     }
 }

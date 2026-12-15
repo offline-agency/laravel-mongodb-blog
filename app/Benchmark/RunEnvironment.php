@@ -13,10 +13,15 @@ final class RunEnvironment
     /**
      * @param  Closure(string): string  $git  runs "git <args>" in the repository, '' on failure
      */
-    public static function commit(Closure $git): string
+    public static function commit(Closure $git, ?string $declared = null): string
     {
-        $commit = $git('rev-parse HEAD') ?: 'unknown';
-        if ($commit !== 'unknown' && $git('status --porcelain --untracked-files=no') !== '') {
+        // git cannot read the repository (a worktree mounted in a container): the commit the runner declares
+        $fallback = $declared !== null && $declared !== '' ? $declared.' (declared by BENCH_BLOG_COMMIT)' : 'unknown';
+        $commit = $git('rev-parse HEAD');
+        if ($commit === '') {
+            return $fallback;
+        }
+        if ($git('status --porcelain --untracked-files=no') !== '') {
             $commit .= ' (with uncommitted changes)';
         }
 
@@ -45,5 +50,14 @@ final class RunEnvironment
         }
 
         return ['os' => $os, 'cpu' => $cpu ?: 'unknown', 'cores' => $cores, 'memory_gb' => round($memory / 1024 ** 3, 1)];
+    }
+
+    /**
+     * The machine behind a container: PHP inside Docker sees the VM only, so the host is declared by the
+     * caller (BENCH_HOST_DESCRIPTION, for example "Apple M4 Pro, 14 cores, 24 GB, macOS 15.4.1").
+     */
+    public static function host(?string $declared): string
+    {
+        return $declared !== null && trim($declared) !== '' ? trim($declared) : 'not declared (the hardware line is what PHP sees)';
     }
 }

@@ -40,7 +40,7 @@ Clone it, run it, inspect the stored documents from the admin, and benchmark the
 
 With Docker you need none of these: the image brings PHP 8.6 with its extensions and the built front end, and `compose.yaml` adds MongoDB and MySQL.
 
-`offline-agency/laravel-mongo-auto-sync` 4.0 is not on Packagist yet. `composer.json` installs it from the package's `develop` branch ([PR #40](https://github.com/offline-agency/laravel-mongo-auto-sync/pull/40)) as `dev-develop as 4.0.0`, through a `vcs` repository.
+`offline-agency/laravel-mongo-auto-sync` is installed from Packagist (`^4.1`). Version 4.1 needs `ext-mongodb` 2.5.10 or later and Laravel 13.46 or later.
 
 ## Quick start
 
@@ -222,44 +222,48 @@ Not shown: multi-document transactions (they need a replica set; the demo runs o
 ```bash
 docker compose up -d mongo mysql
 php artisan blog:benchmark --profile=smoke              # a few seconds; runs in CI
-php artisan blog:benchmark --profile=full --seed=42 --output=docs/benchmarks/blog-benchmark-full.json
+php artisan blog:benchmark --profile=full --seed=42 --output=storage/benchmarks/full.json
 ```
 
-The command runs six operations on three implementations of the same blog, with the same generated data:
+The command runs fourteen operations (six reads, eight writes) on five implementations of the same blog, with the same generated data:
 
 | Implementation | Writes | Reads |
 |---|---|---|
-| `mongodb_autosync` | `ArticleWriter` (laravel-mongo-auto-sync) | Eloquent, as in `HomeController` |
-| `mongodb_manual` | the same documents, kept in step with hand-written driver calls | the same queries |
-| `mysql` | normalised tables, `article_category` pivot indexed on `(category_id, article_id)` | joins |
+| MySQL | normalised tables, `article_category` pivot | joins |
+| MongoDB refs | articles hold `category_ids`, no copies (no package) | a second query resolves the references |
+| AutoSync sync | `ArticleWriter` with laravel-mongo-auto-sync, copies written inside the call | Eloquent, as in `HomeController` |
+| AutoSync queue | the same, copies written by a queued `SyncTargetJob` | the same |
+| Manual copies | the same documents kept in step by hand-written driver calls | the same |
 
-Every sample is checked outside the timed interval:
+Every sample is checked outside the timed interval: all implementations must return the same results, each changed article must be in the expected state with both directions of the link, and every link must be consistent after seeding and after the run. Any difference fails the run. The benchmark only uses databases named `blog_bench…`, and it refuses the demo and test databases before connecting.
 
-- all three implementations must return the same results;
-- each changed article must be in the expected state, with both directions of the link;
-- every link must be consistent after seeding and after the run.
+**Published results** ([docs/benchmarks/v4.1.0](docs/benchmarks/v4.1.0/), laravel-mongo-auto-sync **v4.1.0**): GitHub Actions run [49477408135](https://github.com/offline-agency/laravel-mongodb-blog/actions/runs/49477408135), PHP 8.5.13, MongoDB 8.0.40 (standalone, default write concern), MySQL 8.4.13 (durable), one shared 4 vCPU runner per profile. p50 in milliseconds (database commands per call) at 100,000 articles, 2,000 categories and 2 links per article:
 
-Any difference fails the run. The benchmark only uses databases named `blog_bench…`, and it refuses the demo and test databases before connecting.
-
-The [full run](docs/benchmarks/blog-benchmark-full.md) uses 1000 articles, 40 samples per operation, and an Apple M4 Pro running MongoDB 8.0 and MySQL 8.4 locally in Docker. Here is the p50 in milliseconds, with database round trips per call in brackets, for 100 categories:
-
-| Operation | AutoSync, 1 link | manual, 1 link | MySQL, 1 link | AutoSync, 4 links | manual, 4 links | MySQL, 4 links |
-|---|---:|---:|---:|---:|---:|---:|
-| Article detail | 0.68 (1) | 0.62 (1) | 1.69 (2) | 0.78 (1) | 0.77 (1) | 1.79 (2) |
-| Category page, first 10 | 2.33 (2) | 2.36 (2) | 2.93 (3) | 3.68 (2) | 3.52 (2) | 2.96 (3) |
-| Create | 7.83 (12) | 1.93 (4) | 4.24 (5) | 25.25 (27) | 2.48 (4) | 4.26 (5) |
-| Rename | 7.43 (9) | 0.90 (2) | 1.72 (1) | 19.34 (24) | 1.46 (2) | 1.78 (1) |
-| Move to another category | 12.20 (18) | 1.88 (4) | 1.67 (1) | 40.47 (39) | 2.13 (4) | 1.57 (1) |
-| Delete | 5.34 (7) | 1.28 (3) | 1.41 (1) | 13.86 (13) | 1.80 (3) | 1.61 (1) |
+| Operation | MySQL | MongoDB refs | AutoSync sync | AutoSync queue | Manual copies |
+|---|---:|---:|---:|---:|---:|
+| Article detail (by slug) | 0.77 (2) | 0.83 (2) | 0.39 (1) | 0.40 (1) | 0.43 (1) |
+| Article by primary key | 0.78 (2) | 0.83 (2) | 0.38 (1) | 0.39 (1) | 0.41 (1) |
+| Category page, first 10 | 10.86 (3) | 1.30 (3) | 0.91 (2) | 0.90 (2) | 0.96 (2) |
+| Date filter, page 3 | 3.88 (2) | 1.43 (2) | 0.83 (1) | 0.82 (1) | 0.85 (1) |
+| Article list, first 10 | 0.83 (2) | 1.28 (2) | 0.68 (1) | 0.69 (1) | 0.73 (1) |
+| Category detail, all its articles | 15.27 (2) | 3.74 (3) | 2.56 (1) | 2.57 (1) | 2.62 (1) |
+| Create article | 1.76 (5) | 0.81 (2) | 11.97 (8) | 6.69 (7) | 2.65 (4) |
+| Import a batch | 2.87 (5) | 1.63 (2) | 125.76 (80) | 79.46 (70) | 16.00 (4) |
+| Rename article | 0.97 (1) | 0.46 (1) | 9.15 (6) | 3.13 (5) | 1.73 (2) |
+| Move to another category | 0.94 (1) | 0.58 (1) | 16.68 (11) | 7.83 (8) | 2.75 (4) |
+| Bulk reschedule | 1.75 (1) | 0.90 (1) | 52.48 (25) | 14.20 (20) | 2.45 (2) |
+| Rename category | 0.99 (1) | 0.45 (1) | 19.85 (5) | 7.65 (4) | 4.31 (2) |
+| Delete article | 0.89 (1) | 0.75 (2) | 7.14 (6) | 2.36 (5) | 2.31 (3) |
+| Bulk delete | 1.76 (1) | 1.18 (2) | 33.37 (30) | 12.33 (25) | 7.07 (4) |
 
 What the numbers say:
 
-- **Reads.** The embedded copies answer the article page in one query, with no join. MongoDB is about twice as fast as MySQL on the detail page at every scale.
-- **AutoSync writes.** The package costs one reload and up to three updates *per linked category*. Write time grows with the number of links (3–9 ms per extra link here), and also with the size of the category documents it reloads: each category embeds a copy of every article, content included.
-- **Hand-written sync.** The same documents written by hand need 2–4 round trips whatever the number of links. That gap is the price of the package's generality. It does not come from the embedded model.
-- **Caveats.** MySQL writes fully durable (`innodb_flush_log_at_trx_commit=1`). MongoDB runs as a standalone server with the default write concern. Both run on one laptop, and absolute times moved by up to 50% between repeated runs, so treat the numbers as relative. The ratios and the round-trip counts stay stable.
+- **Reads.** The embedded copies answer every page in one or two queries, with no join and no second lookup: about half the time of MySQL and of MongoDB with references on the article page. Category pages are where the gap grows with the data: at 100,000 articles the category detail takes 15.27 ms on MySQL and 2.56 ms embedded. At 10,000 articles the same MySQL query takes 1.25 ms and is faster than the embedded document (2.37 ms), which carries every article copy: see [medium](docs/benchmarks/v4.1.0/medium.md).
+- **AutoSync writes.** The package reloads and updates every linked document: 5–11 commands for a single-article write, 25–30 for a bulk operation on 5 articles, 70–80 for an import of 10. Single-article writes take 7–20 ms synchronously; with the queue the call returns in 2–8 ms and the copies are consistent 14–29 ms after the call started (`queued.consistency` in the report).
+- **Hand-written copies** keep the same documents in step with 2–4 commands whatever the number of links: 2–7 ms here, 16 ms for the import. The gap to AutoSync is the price of the package's generality, not of the embedded model.
+- **Caveats.** Shared virtual machines, one repetition at this scale, MongoDB standalone with the default write concern against a durable MySQL (the `smoke-journaled` report is the journaled control). Compare implementations within one report; the command counts and query plans are the numbers that do not depend on the machine.
 
-[docs/benchmarks/README.md](docs/benchmarks/README.md) explains the method and all four scales.
+[docs/benchmarks/README.md](docs/benchmarks/README.md) explains the method, all profiles and how to read the files. The earlier full run of 2026-11-29 ([blog-benchmark-full.md](docs/benchmarks/blog-benchmark-full.md)) is kept as a historical record.
 
 ## Testing
 
