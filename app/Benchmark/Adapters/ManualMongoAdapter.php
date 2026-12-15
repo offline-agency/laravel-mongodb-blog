@@ -184,12 +184,15 @@ final class ManualMongoAdapter extends MongoAdapter
         $ref = $this->categoryIds[$rename['slug']];
         $now = new UTCDateTime;
 
-        $database->selectCollection('categories')->updateOne(
+        // the category lists its article copies: update those articles by _id (no index on categories.ref_id)
+        $category = $database->selectCollection('categories')->findOneAndUpdate(
             ['_id' => new ObjectId($ref)],
             ['$set' => ['name.en' => $rename['name'], 'description.en' => $rename['description'], 'updated_at' => $now]],
+            ['projection' => ['articles.ref_id' => 1]] + self::TYPEMAP,
         );
+        $articleIds = array_map(fn (array $mini) => new ObjectId($mini['ref_id']), $category['articles'] ?? []);
         $database->selectCollection('articles')->updateMany(
-            ['categories.ref_id' => $ref],
+            ['_id' => ['$in' => $articleIds]],
             ['$set' => ['categories.$[copy].name.en' => $rename['name'], 'categories.$[copy].description.en' => $rename['description'], 'updated_at' => $now]],
             ['arrayFilters' => [['copy.ref_id' => $ref]]],
         );
