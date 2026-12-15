@@ -14,6 +14,7 @@
 - [Safety](#safety)
 - [Reproduce a run](#reproduce-a-run)
 - [Read the files](#read-the-files)
+- [Published results (v4.1.0)](#published-results-v410)
 - [Historical results](#historical-results)
 
 ## The five implementations
@@ -199,6 +200,62 @@ A run writes four files with the same base name.
 - **`<name>.svg`**: per scale and operation, a dot at each implementation's p50 with a line to its p95, on a logarithmic millisecond axis; a hollow triangle at the queued implementation's p50 time to consistency. Each implementation has its own colour and marker shape; hovering a mark shows its values. Numbers are written with a dot whatever the locale (`tests/Unit/Benchmark/ChartsTest.php`).
 
 Compare implementations within one run. The differences that do not depend on the machine are the command counts, the plans and the sizes; timings are relative.
+
+## Published results (v4.1.0)
+
+[`v4.1.0/`](v4.1.0/) holds the official reports (JSON, CSV, markdown, SVG of each profile) and their checksums (`cd docs/benchmarks/v4.1.0 && shasum -a 256 -c SHA256SUMS`).
+
+Run [49477408135](https://github.com/offline-agency/laravel-mongodb-blog/actions/runs/49477408135) of the `Benchmark (official)` workflow ([`benchmark-official.yml`](../../.github/workflows/benchmark-official.yml)), on **2026-12-15**: blog commit `1952c56`, laravel-mongo-auto-sync **v4.1.0** (`917b8a1`), laravel/framework v13.46.0, mongodb/laravel-mongodb 5.13.1, PHP 8.5.13 with ext-mongodb 2.5.10 (OPcache off), MongoDB 8.0.40 (standalone) and MySQL 8.4.13 as service containers, `--seed=42 --link-order=unordered`. Each profile ran on its own GitHub-hosted `ubuntu-latest` runner (4 vCPU, 15.6 GB, shared virtual machine), and the runners had different CPUs: compare implementations within one file, never absolute times across files.
+
+| Report | Articles / categories / links per article | Warm-up + samples × repetitions | Durability | CPU of the runner | Duration |
+|---|---|---|---|---|---|
+| [`smoke.json`](v4.1.0/smoke.md) | 1000/20/2 | 10 + 100 × 5 | default | Intel Xeon 6975P-C | 500 s |
+| [`smoke-journaled.json`](v4.1.0/smoke-journaled.md) | 1000/20/2 | 10 + 100 × 5 | journaled | AMD EPYC 9V45 | 427 s |
+| [`full.json`](v4.1.0/full.md) | 1000/25/1, 1000/100/1, 1000/25/4, 1000/100/4 | 5 + 40 × 1 | default | AMD EPYC 9V74 | 179 s |
+| [`medium.json`](v4.1.0/medium.md) | 10000/200/2 | 50 + 1000 × 5 | default | AMD EPYC 9V74 | 5712 s |
+| [`large.json`](v4.1.0/large.md) | 100000/2000/2 | 100 + 5000 × 1 | default | Intel Xeon 6975P-C | 5389 s |
+
+All five passed with 0 errors and 0 timeouts: every sample of every implementation returned the same results and left consistent links.
+
+p50 in milliseconds (database commands per call), **large** (100,000 articles, 2,000 categories, 2 links per article):
+
+| Operation | MySQL | MongoDB refs | AutoSync sync | AutoSync queue | Manual copies |
+|---|---:|---:|---:|---:|---:|
+| Article detail (by slug) | 0.77 (2) | 0.83 (2) | 0.39 (1) | 0.40 (1) | 0.43 (1) |
+| Article by primary key | 0.78 (2) | 0.83 (2) | 0.38 (1) | 0.39 (1) | 0.41 (1) |
+| Category page, first 10 | 10.86 (3) | 1.30 (3) | 0.91 (2) | 0.90 (2) | 0.96 (2) |
+| Date filter, page 3 | 3.88 (2) | 1.43 (2) | 0.83 (1) | 0.82 (1) | 0.85 (1) |
+| Article list, first 10 | 0.83 (2) | 1.28 (2) | 0.68 (1) | 0.69 (1) | 0.73 (1) |
+| Category detail, all its articles | 15.27 (2) | 3.74 (3) | 2.56 (1) | 2.57 (1) | 2.62 (1) |
+| Create article | 1.76 (5) | 0.81 (2) | 11.97 (8) | 6.69 (7) | 2.65 (4) |
+| Import a batch | 2.87 (5) | 1.63 (2) | 125.76 (80) | 79.46 (70) | 16.00 (4) |
+| Rename article | 0.97 (1) | 0.46 (1) | 9.15 (6) | 3.13 (5) | 1.73 (2) |
+| Move to another category | 0.94 (1) | 0.58 (1) | 16.68 (11) | 7.83 (8) | 2.75 (4) |
+| Bulk reschedule | 1.75 (1) | 0.90 (1) | 52.48 (25) | 14.20 (20) | 2.45 (2) |
+| Rename category | 0.99 (1) | 0.45 (1) | 19.85 (5) | 7.65 (4) | 4.31 (2) |
+| Delete article | 0.89 (1) | 0.75 (2) | 7.14 (6) | 2.36 (5) | 2.31 (3) |
+| Bulk delete | 1.76 (1) | 1.18 (2) | 33.37 (30) | 12.33 (25) | 7.07 (4) |
+
+The same at **medium** (10,000 articles, 200 categories, 2 links per article, 5 repetitions):
+
+| Operation | MySQL | MongoDB refs | AutoSync sync | AutoSync queue | Manual copies |
+|---|---:|---:|---:|---:|---:|
+| Article detail (by slug) | 0.81 (2) | 0.84 (2) | 0.42 (1) | 0.42 (1) | 0.42 (1) |
+| Article by primary key | 0.79 (2) | 0.81 (2) | 0.40 (1) | 0.40 (1) | 0.40 (1) |
+| Category page, first 10 | 1.81 (3) | 1.33 (3) | 0.90 (2) | 0.89 (2) | 0.91 (2) |
+| Date filter, page 3 | 1.03 (2) | 1.28 (2) | 0.77 (1) | 0.76 (1) | 0.77 (1) |
+| Article list, first 10 | 0.88 (2) | 1.20 (2) | 0.68 (1) | 0.68 (1) | 0.69 (1) |
+| Category detail, all its articles | 1.25 (2) | 3.06 (2) | 2.37 (1) | 2.36 (1) | 2.37 (1) |
+| Create article | 2.43 (5) | 0.87 (2) | 15.82 (8) | 8.76 (7) | 2.84 (4) |
+| Import a batch | 3.31 (5) | 1.55 (2) | 136.73 (80) | 87.44 (70) | 14.43 (4) |
+| Rename article | 1.36 (1) | 0.49 (1) | 11.48 (6) | 3.48 (5) | 1.78 (2) |
+| Move to another category | 1.22 (1) | 0.58 (1) | 18.91 (11) | 9.20 (8) | 2.71 (4) |
+| Bulk reschedule | 1.50 (1) | 0.79 (1) | 53.76 (25) | 13.16 (20) | 3.76 (2) |
+| Rename category | 1.22 (1) | 0.44 (1) | 24.86 (6) | 9.85 (4) | 4.45 (2) |
+| Delete article | 1.23 (1) | 0.79 (2) | 9.22 (6) | 2.67 (5) | 2.39 (3) |
+| Bulk delete | 1.46 (1) | 1.05 (2) | 33.23 (30) | 12.06 (25) | 5.78 (4) |
+
+The command counts and the query plans do not depend on the machine; the times do. The large profile ran one repetition (the medium profile's repetitions agree within the ranges shown in [`medium.md`](v4.1.0/medium.md)).
 
 ## Historical results
 
