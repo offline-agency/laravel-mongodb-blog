@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "c4e2ddd4b833bc300929a21e1e538d86",
+    "content-hash": "d962054b2f2c345298f2dae33bc422eb",
     "packages": [
         {
             "name": "brick/math",
@@ -2978,16 +2978,16 @@
         },
         {
             "name": "offline-agency/laravel-mongo-auto-sync",
-            "version": "v4.1.0",
+            "version": "v4.6.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/offline-agency/laravel-mongo-auto-sync.git",
-                "reference": "917b8a101df0e6169be2f25c04f773fe52d0835d"
+                "reference": "0ffffd2a14fa4ab572b8d64ab6a8fe3d231af49d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/offline-agency/laravel-mongo-auto-sync/zipball/917b8a101df0e6169be2f25c04f773fe52d0835d",
-                "reference": "917b8a101df0e6169be2f25c04f773fe52d0835d",
+                "url": "https://api.github.com/repos/offline-agency/laravel-mongo-auto-sync/zipball/0ffffd2a14fa4ab572b8d64ab6a8fe3d231af49d",
+                "reference": "0ffffd2a14fa4ab572b8d64ab6a8fe3d231af49d",
                 "shasum": ""
             },
             "require": {
@@ -3037,6 +3037,7 @@
                 }
             ],
             "description": "Automatic sync of inverse embedded relationships and denormalized copies for Laravel MongoDB (mongodb/laravel-mongodb), synchronous or in the background on a Laravel queue.",
+            "homepage": "https://github.com/offline-agency/laravel-mongo-auto-sync",
             "keywords": [
                 "Relationships",
                 "auto-sync",
@@ -3056,8 +3057,10 @@
                 "queue"
             ],
             "support": {
+                "docs": "https://github.com/offline-agency/laravel-mongo-auto-sync/blob/master/docs/4.x/README.md",
                 "issues": "https://github.com/offline-agency/laravel-mongo-auto-sync/issues",
-                "source": "https://github.com/offline-agency/laravel-mongo-auto-sync/tree/v4.1.0"
+                "security": "https://github.com/offline-agency/laravel-mongo-auto-sync/blob/master/docs/4.x/security.md",
+                "source": "https://github.com/offline-agency/laravel-mongo-auto-sync"
             },
             "funding": [
                 {
@@ -3065,8 +3068,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-12T11:34:40+00:00",
-            "published-time": "2026-12-12T11:37:30+00:00"
+            "time": "2026-12-16T09:28:56+00:00",
+            "published-time": "2026-12-16T09:34:19+00:00"
         },
         {
             "name": "phpoption/phpoption",

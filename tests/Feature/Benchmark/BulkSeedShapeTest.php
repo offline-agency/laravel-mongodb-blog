@@ -41,6 +41,7 @@ class BulkSeedShapeTest extends TestCase
             ],
             [MongoAdapter::miniCategory($categoryDocument)],
             new UTCDateTime,
+            $storedArticle['_sync_epoch'],
         );
         $bulk = $this->normalise($bulk);
 
@@ -51,6 +52,15 @@ class BulkSeedShapeTest extends TestCase
         $copy = $this->embedded($storedCategory, 'articles', (string) $article->id);
         $this->assertEquals($copy, $this->normalise(MongoAdapter::miniArticle($bulk)));
         $this->assertSame(array_keys($copy), array_keys(MongoAdapter::miniArticle($bulk)));
+
+        // the bookkeeping of laravel-mongo-auto-sync: a new source is at revision 1 with its own incarnation, and the
+        // category stamps the copy it holds with the article's revision and incarnation
+        $this->assertSame(1, $storedCategory['_sync_revision']);
+        $this->assertSame(['_sync_revision' => 1, '_sync_epoch' => MongoAdapter::epochOf(new ObjectId((string) $category->id))], MongoAdapter::sourceStamp(new ObjectId((string) $category->id)));
+        $stamp = MongoAdapter::copyStamp(new ObjectId((string) $article->id));
+        $this->assertSame(MongoAdapter::epochOf(new ObjectId((string) $article->id)), $stamp['e']);
+        $stamp['e'] = $storedArticle['_sync_epoch'];
+        $this->assertSame([$stamp], $storedCategory['_sync_refs']);
     }
 
     /**
