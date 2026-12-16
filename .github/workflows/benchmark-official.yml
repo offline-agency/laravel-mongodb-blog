@@ -94,7 +94,7 @@ jobs:
       - name: The package is the locked release
         run: composer show offline-agency/laravel-mongo-auto-sync | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Run the ${{ matrix.name }} profile
-        run: php artisan blog:benchmark ${{ matrix.args }} --seed=42 --link-order=unordered --output=storage/benchmarks/official/${{ matrix.name }}.json
+        run: php artisan blog:benchmark ${{ matrix.args }} --seed=42 --output=storage/benchmarks/official/${{ matrix.name }}.json
       - name: Check the report
         run: |
           jq -e '.status == "passed" and .errors == 0 and .timeouts == 0

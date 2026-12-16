@@ -150,7 +150,7 @@ jobs:
       - name: Run the ci profile
         # fails on any result, state, integrity or query-plan mismatch between the implementations;
         # the timings of a shared runner are recorded, never checked
-        run: php artisan blog:benchmark --profile=ci --seed=42 --link-order=unordered --output=storage/benchmarks/ci.json
+        run: php artisan blog:benchmark --profile=ci --seed=42 --output=storage/benchmarks/ci.json
       - name: Check the report
         run: |
           jq -e '.schema == 2

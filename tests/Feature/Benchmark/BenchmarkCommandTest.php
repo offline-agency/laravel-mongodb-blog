@@ -149,9 +149,7 @@ class BenchmarkCommandTest extends TestCase
         $output = $this->directory.'/ci.json';
 
         try {
-            // laravel-mongo-auto-sync v4.1.0 may move a copy to the end of an EmbedsMany list: links are compared
-            // unordered and the order-only differences counted, as in the published runs
-            $this->artisan('blog:benchmark', ['--profile' => 'ci', '--seed' => '42', '--link-order' => 'unordered', '--output' => $output])
+            $this->artisan('blog:benchmark', ['--profile' => 'ci', '--seed' => '42', '--output' => $output])
                 ->expectsOutputToContain('Benchmark passed')
                 ->assertExitCode(0);
 
@@ -184,8 +182,8 @@ class BenchmarkCommandTest extends TestCase
         $this->assertSame(0, $report['errors']);
         $this->assertSame(0, $report['timeouts']);
         $this->assertSame('default', $report['durability']);
-        $this->assertSame('unordered', $report['link_order']);
-        $this->assertSame('php artisan blog:benchmark --profile=ci --seed=42 --repeat=1 --durability=default --link-order=unordered', $report['command']);
+        $this->assertSame('strict', $report['link_order']);
+        $this->assertSame('php artisan blog:benchmark --profile=ci --seed=42 --repeat=1 --durability=default', $report['command']);
         $this->assertSame(BlogBenchmark::ADAPTERS, array_keys($report['adapters']));
         $this->assertSame(['innodb_flush_log_at_trx_commit', 'sync_binlog', 'log_bin'], array_keys($report['adapters']['mysql']['durability']));
         foreach (['mongodb_referenced', 'mongodb_autosync', 'mongodb_autosync_queue', 'mongodb_manual'] as $name) {
@@ -214,12 +212,7 @@ class BenchmarkCommandTest extends TestCase
             $this->assertSame(BlogBenchmark::ADAPTERS, array_keys($plans));
             $this->assertNotContains(true, array_column($plans, 'full_scan'));
         }
-        $this->assertSame('unordered', $scale['link_order']['policy']);
-        $this->assertSame(BlogBenchmark::ADAPTERS, array_keys($scale['link_order']['order_only_differences']));
-        // only the package can change the order: MySQL, the references and the hand-written copies keep it
-        foreach (['mysql', 'mongodb_referenced', 'mongodb_manual'] as $name) {
-            $this->assertSame(0, $scale['link_order']['order_only_differences'][$name], $name);
-        }
+        $this->assertSame(['policy' => 'strict', 'order_only_differences' => array_fill_keys(BlogBenchmark::ADAPTERS, 0)], $scale['link_order']);
 
         foreach (['csv', 'md', 'svg'] as $extension) {
             $this->assertFileExists("$this->directory/ci.$extension");
