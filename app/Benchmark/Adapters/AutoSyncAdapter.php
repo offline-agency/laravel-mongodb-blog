@@ -26,6 +26,11 @@ class AutoSyncAdapter extends MongoAdapter
         parent::__construct('mongodb', $databaseName);
     }
 
+    protected function stampsSources(): bool
+    {
+        return true;
+    }
+
     public function name(): string
     {
         return 'mongodb_autosync';

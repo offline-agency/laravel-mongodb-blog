@@ -68,10 +68,11 @@ abstract class MongoAdapter implements Adapter
         $this->categoryIds = [];
         $this->articleIds = [];
         $categories = [];
+        $stamped = $this->stampsSources();
         foreach ($fixtures->categories as $category) {
             $id = new ObjectId;
             $this->categoryIds[$category['slug']] = (string) $id;
-            $categories[$category['slug']] = self::categoryDocument($id, $category, $now);
+            $categories[$category['slug']] = self::categoryDocument($id, $category, $now) + ($stamped ? self::sourceStamp($id) : []);
         }
         foreach ($fixtures->articles as $article) {
             $this->articleIds[$article['id']] = (string) (new ObjectId);
@@ -84,6 +85,7 @@ abstract class MongoAdapter implements Adapter
                 $article,
                 array_map(fn (string $slug) => self::miniCategory($categories[$slug]), $article['categories']),
                 $now,
+                $stamped ? self::epochOf(new ObjectId($this->articleIds[$article['id']])) : null,
             ), $chunk));
         }
 
@@ -92,13 +94,56 @@ abstract class MongoAdapter implements Adapter
             foreach ($fixtures->articles as $article) {
                 foreach ($article['categories'] as $slug) {
                     if (isset($batch[$slug])) {
-                        $batch[$slug]['articles'][] = self::miniArticle(self::articleDocument(new ObjectId($this->articleIds[$article['id']]), $article, [], $now));
+                        $articleId = new ObjectId($this->articleIds[$article['id']]);
+                        $batch[$slug]['articles'][] = self::miniArticle(self::articleDocument($articleId, $article, [], $now));
+                        if ($stamped) {
+                            $batch[$slug]['_sync_refs'][] = self::copyStamp($articleId);
+                        }
                     }
                 }
             }
             $database->selectCollection('categories')->insertMany(array_values($batch));
         }
         $database->selectCollection('counters')->insertOne(['_id' => 'articles', 'seq' => count($fixtures->articles)]);
+    }
+
+    /**
+     * Whether the seeded documents carry the bookkeeping laravel-mongo-auto-sync (4.2+) stores: the revision and
+     * incarnation of every source, and on a target the stamp of every copy it holds. The package writes them on
+     * insert; the hand-written copies do without.
+     */
+    protected function stampsSources(): bool
+    {
+        return false;
+    }
+
+    /**
+     * A stable incarnation for a seeded source (the package draws a random one; it is only compared for equality).
+     */
+    public static function epochOf(ObjectId $id): string
+    {
+        return substr(hash('sha256', 'epoch:'.$id), 0, 16);
+    }
+
+    /**
+     * The revision and incarnation of a newly inserted source.
+     *
+     * @return array{_sync_revision: int, _sync_epoch: string}
+     */
+    public static function sourceStamp(ObjectId $id): array
+    {
+        return ['_sync_revision' => 1, '_sync_epoch' => self::epochOf($id)];
+    }
+
+    /**
+     * The stamp a category stores for the copy of an article it holds (SyncStamp: method, source, revision,
+     * incarnation, state present).
+     *
+     * @return array{m: string, id: string, r: int, e: string, s: int}
+     */
+    public static function copyStamp(ObjectId $articleId): array
+    {
+        return ['m' => 'articles', 'id' => (string) $articleId, 'r' => 1, 'e' => self::epochOf($articleId), 's' => 1];
     }
 
     /**
@@ -126,9 +171,9 @@ abstract class MongoAdapter implements Adapter
      * @param  list<array<string, mixed>>  $miniCategories
      * @return array<string, mixed>
      */
-    public static function articleDocument(ObjectId $id, array $article, array $miniCategories, UTCDateTime $now): array
+    public static function articleDocument(ObjectId $id, array $article, array $miniCategories, UTCDateTime $now, ?string $epoch = null): array
     {
-        return [
+        $document = [
             '_id' => $id,
             'title' => ['en' => $article['title']],
             'excerpt' => ['en' => $article['excerpt']],
@@ -138,11 +183,15 @@ abstract class MongoAdapter implements Adapter
             'slug' => ['en' => $article['slug']],
             'author' => $article['author'],
             'media_path' => $article['media_path'],
-            // laravel-mongo-auto-sync 4.1 saves the document once, relationships included, then the timestamps
+            // laravel-mongo-auto-sync saves the document once: relationships, its revision and incarnation (4.2+),
+            // then the timestamps
             'categories' => $miniCategories,
-            'updated_at' => $now,
-            'created_at' => $now,
         ];
+        if ($epoch !== null) {
+            $document += ['_sync_revision' => 1, '_sync_epoch' => $epoch];
+        }
+
+        return $document + ['updated_at' => $now, 'created_at' => $now];
     }
 
     /**
