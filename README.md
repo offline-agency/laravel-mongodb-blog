@@ -40,7 +40,7 @@ Clone it, run it, inspect the stored documents from the admin, and benchmark the
 
 With Docker you need none of these: the image brings PHP 8.6 with its extensions and the built front end, and `compose.yaml` adds MongoDB and MySQL.
 
-`offline-agency/laravel-mongo-auto-sync` is installed from Packagist (`^4.1`). Version 4.1 needs `ext-mongodb` 2.5.10 or later and Laravel 13.46 or later.
+`offline-agency/laravel-mongo-auto-sync` is installed from Packagist (`^4.6`). Version 4.6 needs `ext-mongodb` 2.5.10 or later and Laravel 13.46 or later.
 
 ## Quick start
 
@@ -237,33 +237,33 @@ The command runs fourteen operations (six reads, eight writes) on five implement
 
 Every sample is checked outside the timed interval: all implementations must return the same results, each changed article must be in the expected state with both directions of the link, and every link must be consistent after seeding and after the run. Any difference fails the run. The benchmark only uses databases named `blog_bench…`, and it refuses the demo and test databases before connecting.
 
-**Published results** ([docs/benchmarks/v4.1.0](docs/benchmarks/v4.1.0/), laravel-mongo-auto-sync **v4.1.0**): GitHub Actions run [49477408135](https://github.com/offline-agency/laravel-mongodb-blog/actions/runs/49477408135), PHP 8.5.13, MongoDB 8.0.40 (standalone, default write concern), MySQL 8.4.13 (durable), one shared 4 vCPU runner per profile. p50 in milliseconds (database commands per call) at 100,000 articles, 2,000 categories and 2 links per article:
+**Published results** ([docs/benchmarks/v4.6.0](docs/benchmarks/v4.6.0/), laravel-mongo-auto-sync **v4.6.0**): GitHub Actions run [49933590657](https://github.com/offline-agency/laravel-mongodb-blog/actions/runs/49933590657), PHP 8.5.13, MongoDB 8.0.40 (standalone, default write concern), MySQL 8.4.13 (durable), one shared 4 vCPU runner per profile, links checked strictly. p50 in milliseconds (database commands per call) at 100,000 articles, 2,000 categories and 2 links per article:
 
 | Operation | MySQL | MongoDB refs | AutoSync sync | AutoSync queue | Manual copies |
 |---|---:|---:|---:|---:|---:|
-| Article detail (by slug) | 0.77 (2) | 0.83 (2) | 0.39 (1) | 0.40 (1) | 0.43 (1) |
-| Article by primary key | 0.78 (2) | 0.83 (2) | 0.38 (1) | 0.39 (1) | 0.41 (1) |
-| Category page, first 10 | 10.86 (3) | 1.30 (3) | 0.91 (2) | 0.90 (2) | 0.96 (2) |
-| Date filter, page 3 | 3.88 (2) | 1.43 (2) | 0.83 (1) | 0.82 (1) | 0.85 (1) |
-| Article list, first 10 | 0.83 (2) | 1.28 (2) | 0.68 (1) | 0.69 (1) | 0.73 (1) |
-| Category detail, all its articles | 15.27 (2) | 3.74 (3) | 2.56 (1) | 2.57 (1) | 2.62 (1) |
-| Create article | 1.76 (5) | 0.81 (2) | 11.97 (8) | 6.69 (7) | 2.65 (4) |
-| Import a batch | 2.87 (5) | 1.63 (2) | 125.76 (80) | 79.46 (70) | 16.00 (4) |
-| Rename article | 0.97 (1) | 0.46 (1) | 9.15 (6) | 3.13 (5) | 1.73 (2) |
-| Move to another category | 0.94 (1) | 0.58 (1) | 16.68 (11) | 7.83 (8) | 2.75 (4) |
-| Bulk reschedule | 1.75 (1) | 0.90 (1) | 52.48 (25) | 14.20 (20) | 2.45 (2) |
-| Rename category | 0.99 (1) | 0.45 (1) | 19.85 (5) | 7.65 (4) | 4.31 (2) |
-| Delete article | 0.89 (1) | 0.75 (2) | 7.14 (6) | 2.36 (5) | 2.31 (3) |
-| Bulk delete | 1.76 (1) | 1.18 (2) | 33.37 (30) | 12.33 (25) | 7.07 (4) |
+| Article detail (by slug) | 0.78 (2) | 0.68 (2) | 0.34 (1) | 0.33 (1) | 0.34 (1) |
+| Article by primary key | 0.74 (2) | 0.64 (2) | 0.31 (1) | 0.31 (1) | 0.31 (1) |
+| Category page, first 10 | 15.18 (3) | 1.26 (3) | 0.83 (2) | 0.83 (2) | 0.84 (2) |
+| Date filter, page 3 | 5.07 (2) | 1.08 (2) | 0.64 (1) | 0.64 (1) | 0.65 (1) |
+| Article list, first 10 | 0.69 (2) | 0.98 (2) | 0.54 (1) | 0.54 (1) | 0.55 (1) |
+| Category detail, all its articles | 21.86 (2) | 2.92 (3) | 2.08 (1) | 2.08 (1) | 2.10 (1) |
+| Create article | 2.16 (5) | 0.76 (2) | 15.59 (9) | 6.95 (7) | 2.25 (4) |
+| Import a batch | 3.09 (5) | 1.45 (2) | 140.80 (90) | 70.02 (70) | 10.64 (4) |
+| Rename article | 1.54 (1) | 0.47 (1) | 13.13 (7) | 3.01 (5) | 1.45 (2) |
+| Move to another category | 1.43 (1) | 0.59 (1) | 24.04 (12) | 8.87 (8) | 2.38 (4) |
+| Bulk reschedule | 2.17 (1) | 0.77 (1) | 62.22 (30) | 10.89 (20) | 1.66 (2) |
+| Rename category | 1.30 (1) | 0.46 (1) | 23.98 (6) | 7.82 (4) | 3.67 (2) |
+| Delete article | 1.39 (1) | 0.71 (2) | 12.10 (8) | 2.43 (5) | 1.96 (3) |
+| Bulk delete | 2.25 (1) | 1.06 (2) | 52.86 (40) | 10.76 (25) | 5.27 (4) |
 
 What the numbers say:
 
-- **Reads.** The embedded copies answer every page in one or two queries, with no join and no second lookup: about half the time of MySQL and of MongoDB with references on the article page. Category pages are where the gap grows with the data: at 100,000 articles the category detail takes 15.27 ms on MySQL and 2.56 ms embedded. At 10,000 articles the same MySQL query takes 1.25 ms and is faster than the embedded document (2.37 ms), which carries every article copy: see [medium](docs/benchmarks/v4.1.0/medium.md).
-- **AutoSync writes.** The package reloads and updates every linked document: 5–11 commands for a single-article write, 25–30 for a bulk operation on 5 articles, 70–80 for an import of 10. Single-article writes take 7–20 ms synchronously; with the queue the call returns in 2–8 ms and the copies are consistent 14–29 ms after the call started (`queued.consistency` in the report).
-- **Hand-written copies** keep the same documents in step with 2–4 commands whatever the number of links: 2–7 ms here, 16 ms for the import. The gap to AutoSync is the price of the package's generality, not of the embedded model.
+- **Reads.** The embedded copies answer every page in one or two queries, with no join and no second lookup: about half the time of MySQL and of MongoDB with references on the article page. Category pages are where the gap grows with the data: at 100,000 articles the category detail takes 21.86 ms on MySQL and 2.08 ms embedded. At 10,000 articles the same MySQL query takes 1.22 ms and is faster than the embedded document (2.35 ms), which carries every article copy: see [medium](docs/benchmarks/v4.6.0/medium.md).
+- **AutoSync writes.** The package reloads and updates every linked document and, since 4.2.0, reads the source revision and stamps each copy so that an older state never overwrites a newer one: 6–12 commands for a single-article write, 30–40 for a bulk operation on 5 articles, 90 for an import of 10. Single-article writes take 12–24 ms synchronously; with the queue the call returns in 2–9 ms and the copies are consistent 19–32 ms after the call started (`queued.consistency` in the report).
+- **Hand-written copies** keep the same documents in step with 2–4 commands whatever the number of links, without that protection: 1–6 ms here, 11 ms for the import. The gap to AutoSync is the price of the package's generality and of its ordering guarantees, not of the embedded model.
 - **Caveats.** Shared virtual machines, one repetition at this scale, MongoDB standalone with the default write concern against a durable MySQL (the `smoke-journaled` report is the journaled control). Compare implementations within one report; the command counts and query plans are the numbers that do not depend on the machine.
 
-[docs/benchmarks/README.md](docs/benchmarks/README.md) explains the method, all profiles and how to read the files. The earlier full run of 2026-11-29 ([blog-benchmark-full.md](docs/benchmarks/blog-benchmark-full.md)) is kept as a historical record.
+[docs/benchmarks/README.md](docs/benchmarks/README.md) explains the method, all profiles and how to read the files. The results of 4.1.0 ([docs/benchmarks/v4.1.0](docs/benchmarks/v4.1.0/)) and the earlier full run of 2026-11-29 ([blog-benchmark-full.md](docs/benchmarks/blog-benchmark-full.md)) are kept as records.
 
 ## Testing
 

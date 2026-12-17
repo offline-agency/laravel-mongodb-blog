@@ -14,7 +14,8 @@
 - [Safety](#safety)
 - [Reproduce a run](#reproduce-a-run)
 - [Read the files](#read-the-files)
-- [Published results (v4.1.0)](#published-results-v410)
+- [Published results (v4.6.0)](#published-results-v460)
+- [Earlier results (v4.1.0)](#earlier-results-v410)
 - [Historical results](#historical-results)
 
 ## The five implementations
@@ -201,7 +202,65 @@ A run writes four files with the same base name.
 
 Compare implementations within one run. The differences that do not depend on the machine are the command counts, the plans and the sizes; timings are relative.
 
-## Published results (v4.1.0)
+## Published results (v4.6.0)
+
+[`v4.6.0/`](v4.6.0/) holds the official reports (JSON, CSV, markdown, SVG of each profile) and their checksums (`cd docs/benchmarks/v4.6.0 && shasum -a 256 -c SHA256SUMS`).
+
+Run [49933590657](https://github.com/offline-agency/laravel-mongodb-blog/actions/runs/49933590657) of the `Benchmark (official)` workflow ([`benchmark-official.yml`](../../.github/workflows/benchmark-official.yml)), on **2026-12-16/17**: blog commit `eb0087b`, laravel-mongo-auto-sync **v4.6.0** (`0ffffd2`), PHP 8.5.13 with ext-mongodb 2.5.10 (OPcache off), MongoDB 8.0.40 (standalone) and MySQL 8.4.13 as service containers, `--seed=42`, links checked **strictly** (order included). Each profile ran on its own GitHub-hosted `ubuntu-latest` runner (4 vCPU, 15.6 GB, shared virtual machine) with a different CPU: compare implementations within one file, never absolute times across files or across runs.
+
+| Report | Articles / categories / links per article | Warm-up + samples × repetitions | Durability | CPU of the runner | Duration |
+|---|---|---|---|---|---|
+| [`smoke.json`](v4.6.0/smoke.md) | 1000/20/2 | 10 + 100 × 5 | default | Intel Xeon Platinum 8573C | 742 s |
+| [`smoke-journaled.json`](v4.6.0/smoke-journaled.md) | 1000/20/2 | 10 + 100 × 5 | journaled | Intel Xeon Platinum 8573C | 789 s |
+| [`full.json`](v4.6.0/full.md) | 1000/25/1, 1000/100/1, 1000/25/4, 1000/100/4 | 5 + 40 × 1 | default | Intel Xeon 6975P-C | 179 s |
+| [`medium.json`](v4.6.0/medium.md) | 10000/200/2 | 50 + 1000 × 5 | default | AMD EPYC 9V74 | 7284 s |
+| [`large.json`](v4.6.0/large.md) | 100000/2000/2 | 100 + 5000 × 1 | default | AMD EPYC 9V45 | 6176 s |
+
+All five passed with 0 errors, 0 timeouts and 0 order-only differences: every sample of every implementation returned the same results, with the categories of every article in the order the user gave them.
+
+p50 in milliseconds (database commands per call), **large** (100,000 articles, 2,000 categories, 2 links per article):
+
+| Operation | MySQL | MongoDB refs | AutoSync sync | AutoSync queue | Manual copies |
+|---|---:|---:|---:|---:|---:|
+| Article detail (by slug) | 0.78 (2) | 0.68 (2) | 0.34 (1) | 0.33 (1) | 0.34 (1) |
+| Article by primary key | 0.74 (2) | 0.64 (2) | 0.31 (1) | 0.31 (1) | 0.31 (1) |
+| Category page, first 10 | 15.18 (3) | 1.26 (3) | 0.83 (2) | 0.83 (2) | 0.84 (2) |
+| Date filter, page 3 | 5.07 (2) | 1.08 (2) | 0.64 (1) | 0.64 (1) | 0.65 (1) |
+| Article list, first 10 | 0.69 (2) | 0.98 (2) | 0.54 (1) | 0.54 (1) | 0.55 (1) |
+| Category detail, all its articles | 21.86 (2) | 2.92 (3) | 2.08 (1) | 2.08 (1) | 2.10 (1) |
+| Create article | 2.16 (5) | 0.76 (2) | 15.59 (9) | 6.95 (7) | 2.25 (4) |
+| Import a batch | 3.09 (5) | 1.45 (2) | 140.80 (90) | 70.02 (70) | 10.64 (4) |
+| Rename article | 1.54 (1) | 0.47 (1) | 13.13 (7) | 3.01 (5) | 1.45 (2) |
+| Move to another category | 1.43 (1) | 0.59 (1) | 24.04 (12) | 8.87 (8) | 2.38 (4) |
+| Bulk reschedule | 2.17 (1) | 0.77 (1) | 62.22 (30) | 10.89 (20) | 1.66 (2) |
+| Rename category | 1.30 (1) | 0.46 (1) | 23.98 (6) | 7.82 (4) | 3.67 (2) |
+| Delete article | 1.39 (1) | 0.71 (2) | 12.10 (8) | 2.43 (5) | 1.96 (3) |
+| Bulk delete | 2.25 (1) | 1.06 (2) | 52.86 (40) | 10.76 (25) | 5.27 (4) |
+
+The same at **medium** (10,000 articles, 200 categories, 2 links per article, 5 repetitions):
+
+| Operation | MySQL | MongoDB refs | AutoSync sync | AutoSync queue | Manual copies |
+|---|---:|---:|---:|---:|---:|
+| Article detail (by slug) | 0.75 (2) | 0.81 (2) | 0.41 (1) | 0.41 (1) | 0.41 (1) |
+| Article by primary key | 0.75 (2) | 0.80 (2) | 0.40 (1) | 0.40 (1) | 0.40 (1) |
+| Category page, first 10 | 1.77 (3) | 1.32 (3) | 0.89 (2) | 0.89 (2) | 0.90 (2) |
+| Date filter, page 3 | 1.03 (2) | 1.29 (2) | 0.77 (1) | 0.77 (1) | 0.78 (1) |
+| Article list, first 10 | 0.88 (2) | 1.20 (2) | 0.69 (1) | 0.68 (1) | 0.69 (1) |
+| Category detail, all its articles | 1.22 (2) | 2.99 (2) | 2.35 (1) | 2.34 (1) | 2.36 (1) |
+| Create article | 2.31 (5) | 0.84 (2) | 20.43 (9) | 9.06 (7) | 2.84 (4) |
+| Import a batch | 3.30 (5) | 1.57 (2) | 204.12 (90) | 94.41 (70) | 14.76 (4) |
+| Rename article | 1.29 (1) | 0.47 (1) | 15.31 (7) | 3.27 (5) | 1.73 (2) |
+| Move to another category | 1.18 (1) | 0.56 (1) | 25.60 (12) | 9.25 (8) | 2.69 (4) |
+| Bulk reschedule | 1.47 (1) | 0.79 (1) | 89.46 (30) | 12.59 (20) | 3.77 (2) |
+| Rename category | 1.22 (1) | 0.45 (1) | 31.51 (7) | 10.07 (4) | 4.51 (2) |
+| Delete article | 1.19 (1) | 0.78 (2) | 14.29 (8) | 2.68 (5) | 2.36 (3) |
+| Bulk delete | 1.44 (1) | 1.04 (2) | 58.80 (40) | 12.11 (25) | 5.81 (4) |
+
+**Compared with 4.1.0** (command counts only, which do not depend on the machine): reads are unchanged. A synchronous AutoSync write takes one or two more commands (create 8 → 9, rename 6 → 7, move 11 → 12, category rename 5 → 6, delete 6 → 8, import of 10 80 → 90, bulk reschedule 25 → 30, bulk delete 30 → 40): it reads the revision of the saved source and writes the stamp of each copy (stale-write protection, 4.2.0). The queued writes issue the same number of commands as on 4.1.0. Times of the two runs come from different machines and are not compared.
+
+## Earlier results (v4.1.0)
+
+The first official run, on laravel-mongo-auto-sync 4.1.0. Superseded by the [v4.6.0 results](#published-results-v460); kept as the record of 4.1.0, whose `EmbedsMany` copies could move to the end of a list (hence `--link-order=unordered`).
 
 [`v4.1.0/`](v4.1.0/) holds the official reports (JSON, CSV, markdown, SVG of each profile) and their checksums (`cd docs/benchmarks/v4.1.0 && shasum -a 256 -c SHA256SUMS`).
 
