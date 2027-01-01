@@ -11,9 +11,9 @@
         "startbootstrap-clean-blog": "^6.0.9"
     },
     "devDependencies": {
-        "laravel-vite-plugin": "^3.2.1",
+        "laravel-vite-plugin": "^3.2.2",
         "sass": "^1.108.2",
-        "vite": "^8.4.0"
+        "vite": "^8.4.6"
     },
     "overrides": {
         "startbootstrap-clean-blog": {
